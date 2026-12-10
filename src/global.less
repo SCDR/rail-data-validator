@@ -61,6 +61,15 @@ body,
   left: unset;
 }
 
+/* 移动端导航抽屉随视口定位，页面滚动后仍可从顶栏打开。 */
+.ant-drawer-inline:has(.ant-pro-drawer-sider) {
+  position: fixed;
+}
+
+.ant-pro-setting-drawer-handle {
+  z-index: 11;
+}
+
 canvas {
   display: block;
 }
