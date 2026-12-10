@@ -178,6 +178,8 @@ export default defineConfig({
    * @doc https://umijs.org/docs/api/config#mako
    */
   mako: {},
+  // 避免体积较大的异步导出库被合进采集页会加载的通用包。
+  codeSplitting: { jsStrategy: 'granularChunks' },
   esbuildMinifyIIFE: true,
   requestRecord: {},
   exportStatic: {},

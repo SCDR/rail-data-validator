@@ -16,14 +16,9 @@ import {
   FileExcelOutlined,
   DownloadOutlined,
 } from '@ant-design/icons';
-import { exportElementToPdfBytes } from '@/utils/PdfUtils';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import { save } from '@tauri-apps/plugin-dialog';
-import {
-  buildExcelBuffer,
-  buildErrorStatsExcelBuffer,
-  type SectionSpec,
-} from './excelHandler';
+import type { SectionSpec } from './excelHandler';
 import {
   setupDataCollectDB,
   listDataCollectRecords,
@@ -31,7 +26,6 @@ import {
   getDataCollectRecordByUid,
   type DataCollectRecordMeta,
 } from '@/pages/dataCollect/dbHandler';
-import * as XLSX from 'xlsx';
 
 import { DataOverviewPlain } from '@/pages/dataValidator/dataValidator';
 import { DataValidator } from '@/components/Validation/validator';
@@ -318,6 +312,10 @@ const OutputPage: React.FC = () => {
         title?: string;
         access?: string;
       };
+      const [{ buildExcelBuffer }, XLSX] = await Promise.all([
+        import('./excelHandler'),
+        import('xlsx'),
+      ]);
       const buf = await buildExcelBuffer(
         sections,
         { creator: 'Data Validation', created: new Date() },
@@ -386,6 +384,7 @@ const OutputPage: React.FC = () => {
         return;
       }
       setExporting(true);
+      const { exportElementToPdfBytes } = await import('@/utils/PdfUtils');
       const fileName = `data-export-${new Date().toISOString().slice(0, 10)}.pdf`;
       const bytes = await exportElementToPdfBytes(previewRef.current, {
         fileName,
@@ -466,6 +465,10 @@ const OutputPage: React.FC = () => {
         title?: string;
         access?: string;
       };
+      const [{ buildErrorStatsExcelBuffer }, XLSX] = await Promise.all([
+        import('./excelHandler'),
+        import('xlsx'),
+      ]);
       const buf = await buildErrorStatsExcelBuffer(
         sections,
         { creator: 'Data Validation', created: new Date() },
@@ -538,6 +541,7 @@ const OutputPage: React.FC = () => {
         title?: string;
         access?: string;
       };
+      const { buildErrorStatsExcelBuffer } = await import('./excelHandler');
       const buf = await buildErrorStatsExcelBuffer(
         sections,
         { creator: 'Data Validation', created: new Date() },
@@ -786,6 +790,7 @@ const OutputPage: React.FC = () => {
         title?: string;
         access?: string;
       };
+      const { buildExcelBuffer } = await import('./excelHandler');
       const buf = await buildExcelBuffer(
         sections,
         { creator: 'Data Validation', created: new Date() },
