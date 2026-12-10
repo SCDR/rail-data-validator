@@ -1,7 +1,7 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { useModel } from '@umijs/max';
 import { Button, message, Space, Steps } from 'antd';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import ComplianceNotice from '@/components/ComplianceNotice';
 import DeviceReadouts from './DeviceReadouts';
 import type { ColumnType } from '@/components/Validation/types';
@@ -18,6 +18,15 @@ import {
 import { CSSTransition, SwitchTransition } from 'react-transition-group';
 
 const HEAD_LENGTH_KEY = 'dataCollect.measurementHeadLengthMm';
+
+function useDraftWriteThrough<T>(draft: T, save: (draft: T) => void) {
+  const lastDraft = useRef(draft);
+  useLayoutEffect(() => {
+    if (lastDraft.current === draft) return;
+    save(draft);
+    lastDraft.current = draft;
+  }, [draft, save]);
+}
 
 const DataCollectorPage: React.FC = () => {
   const [tm003Open, setTm003Open] = useState(false);
@@ -362,96 +371,12 @@ const DataCollectorPage: React.FC = () => {
     }
   }, []);
 
-  // Debounced save timers
-  const offsetTimer = useRef<number>(undefined);
-  const straightReducedTimer = useRef<number>(undefined);
-  const curvedReducedTimer = useRef<number>(undefined);
-  const straightGuardTimer = useRef<number>(undefined);
-  const curvedGuardTimer = useRef<number>(undefined);
-  const otherTimer = useRef<number>(undefined);
-
-  // 保存到 model（带500ms防抖）
-  useEffect(() => {
-    if (offsetTimer.current) window.clearTimeout(offsetTimer.current);
-    offsetTimer.current = window.setTimeout(() => {
-      try {
-        setOffsetData(offsetFormData || {});
-      } catch (e) {
-        message.error('支距数据保存失败');
-        console.error(e);
-      }
-    }, 500);
-    return () => {
-      if (offsetTimer.current) window.clearTimeout(offsetTimer.current);
-    };
-  }, [offsetFormData]);
-
-  useEffect(() => {
-    if (straightReducedTimer.current)
-      window.clearTimeout(straightReducedTimer.current);
-    straightReducedTimer.current = window.setTimeout(() => {
-      try {
-        setStraightReducedValue(straightReducedFormData || {});
-      } catch (e) {
-        message.error('直轨尖轨降低值保存失败');
-        console.error(e);
-      }
-    }, 500);
-    return () => {
-      if (straightReducedTimer.current)
-        window.clearTimeout(straightReducedTimer.current);
-    };
-  }, [straightReducedFormData]);
-
-  useEffect(() => {
-    if (curvedReducedTimer.current)
-      window.clearTimeout(curvedReducedTimer.current);
-    curvedReducedTimer.current = window.setTimeout(() => {
-      try {
-        setCurvedReducedValue(curvedReducedFormData || {});
-      } catch (e) {
-        message.error('曲轨尖轨降低值保存失败');
-        console.error(e);
-      }
-    }, 500);
-    return () => {
-      if (curvedReducedTimer.current)
-        window.clearTimeout(curvedReducedTimer.current);
-    };
-  }, [curvedReducedFormData]);
-
-  useEffect(() => {
-    if (straightGuardTimer.current)
-      window.clearTimeout(straightGuardTimer.current);
-    straightGuardTimer.current = window.setTimeout(() => {
-      try {
-        setStraightGuardRailFlangeGroove(straightGuardFormData || {});
-      } catch (e) {
-        message.error('直轨护轨轮缘槽保存失败');
-        console.error(e);
-      }
-    }, 500);
-    return () => {
-      if (straightGuardTimer.current)
-        window.clearTimeout(straightGuardTimer.current);
-    };
-  }, [straightGuardFormData]);
-
-  useEffect(() => {
-    if (curvedGuardTimer.current) window.clearTimeout(curvedGuardTimer.current);
-    curvedGuardTimer.current = window.setTimeout(() => {
-      try {
-        setCurvedGuardRailFlangeGroove(curvedGuardFormData || {});
-      } catch (e) {
-        message.error('曲轨护轨轮缘槽保存失败');
-        console.error(e);
-      }
-    }, 500);
-    return () => {
-      if (curvedGuardTimer.current)
-        window.clearTimeout(curvedGuardTimer.current);
-    };
-  }, [curvedGuardFormData]);
+  useDraftWriteThrough(offsetFormData, setOffsetData);
+  useDraftWriteThrough(straightReducedFormData, setStraightReducedValue);
+  useDraftWriteThrough(curvedReducedFormData, setCurvedReducedValue);
+  useDraftWriteThrough(straightGuardFormData, setStraightGuardRailFlangeGroove);
+  useDraftWriteThrough(curvedGuardFormData, setCurvedGuardRailFlangeGroove);
+  useDraftWriteThrough(otherFormData, setOtherData);
 
   useEffect(() => {
     setStraightGauge(
@@ -468,21 +393,6 @@ const DataCollectorPage: React.FC = () => {
     );
     setCurvedHorizontal(curvedRailFormData.horizontal);
   }, [curvedRailFormData, setCurvedGauge, setCurvedHorizontal]);
-
-  useEffect(() => {
-    if (otherTimer.current) window.clearTimeout(otherTimer.current);
-    otherTimer.current = window.setTimeout(() => {
-      try {
-        setOtherData(otherFormData || {});
-      } catch (e) {
-        message.error('其他数据保存失败');
-        console.error(e);
-      }
-    }, 500);
-    return () => {
-      if (otherTimer.current) window.clearTimeout(otherTimer.current);
-    };
-  }, [otherFormData]);
 
   const [currentStep, setCurrentStep] = useState(0);
   const [stepTransitionDirection, setStepTransitionDirection] = useState<
