@@ -24,6 +24,9 @@ export default defineConfig({
    */
   hash: true,
 
+  outputPath:
+    process.env.NODE_ENV === 'development' ? '.temp/dev-dist' : 'dist',
+
   publicPath: PUBLIC_PATH,
 
   /**

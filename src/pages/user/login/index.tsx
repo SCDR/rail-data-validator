@@ -24,6 +24,7 @@ import type { InputRef } from 'antd';
 import { createStyles } from 'antd-style';
 import React, { useEffect, useState, useRef } from 'react';
 import { flushSync } from 'react-dom';
+import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { resolveResource } from '@tauri-apps/api/path';
 import { readTextFile } from '@tauri-apps/plugin-fs';
@@ -245,6 +246,7 @@ const Login: React.FC = () => {
   const [consentAt, setConsentAt] = useState<number | undefined>(undefined);
 
   const isDev = process.env.NODE_ENV === 'development';
+  const hasNativeRuntime = isTauri();
   const [devOtp, setDevOtp] = useState<string>('');
   const [devLeft, setDevLeft] = useState<number>(0);
   const [devNow, setDevNow] = useState<Date>(new Date());
@@ -304,7 +306,7 @@ const Login: React.FC = () => {
     });
   };
   useEffect(() => {
-    if (!isDev || !isAdmin) {
+    if (!isDev || !isAdmin || !hasNativeRuntime) {
       setDevOtp('');
       setDevLeft(0);
       setDevNow(new Date());
@@ -331,10 +333,11 @@ const Login: React.FC = () => {
       mounted = false;
       clearInterval(id);
     };
-  }, [isDev, isAdmin]);
+  }, [isDev, isAdmin, hasNativeRuntime]);
 
   // 初始化本地认证表结构，并尝试从本地存储恢复用户
   useEffect(() => {
+    if (!hasNativeRuntime) return;
     (async () => {
       try {
         await initAuthSchema();
@@ -351,7 +354,7 @@ const Login: React.FC = () => {
         });
       }
     })();
-  }, []);
+  }, [hasNativeRuntime]);
 
   const _fetchUserInfo = async () => {
     const userInfo = await initialState?.fetchUserInfo?.();
@@ -520,13 +523,30 @@ const Login: React.FC = () => {
           }}
           actions={[]}
           onFinish={async (values) => {
-            if (type === 'login') {
-              await handleLoginSubmit(values as LoginValues);
-            } else {
-              await handleRegisterSubmit(values as RegisterValues);
+            if (!hasNativeRuntime) {
+              setErrorMsg('请在 Tauri 桌面应用中登录或注册。');
+              return;
+            }
+            try {
+              if (type === 'login') {
+                await handleLoginSubmit(values as LoginValues);
+              } else {
+                await handleRegisterSubmit(values as RegisterValues);
+              }
+            } catch (error) {
+              console.error('认证请求失败', error);
+              setErrorMsg('无法访问本地账号数据库，请重新打开应用后重试。');
             }
           }}
         >
+          {!hasNativeRuntime && (
+            <Alert
+              type="info"
+              showIcon
+              message="本地账号需在 Tauri 桌面应用中登录。"
+              description={isDev && <a href="/dev/tm003">打开 TM003 前端联调</a>}
+            />
+          )}
           <Tabs
             activeKey={type}
             onChange={setType}
@@ -576,6 +596,15 @@ const Login: React.FC = () => {
               />
               {isAdmin ? (
                 <div
+                  onPaste={(event) => {
+                    const code = event.clipboardData
+                      .getData('text')
+                      .replace(/\s/g, '');
+                    if (!/^\d{6}$/.test(code)) return;
+                    event.preventDefault();
+                    setOtpDigits(code.split(''));
+                    digitRefs.current[5]?.focus();
+                  }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -589,6 +618,7 @@ const Login: React.FC = () => {
                       elems.push(
                         <Input
                           key={`otp-${i}`}
+                          aria-label={`验证码第 ${i + 1} 位`}
                           value={otpDigits[i]}
                           onChange={(e) => {
                             const v = e.target.value
@@ -634,7 +664,7 @@ const Login: React.FC = () => {
                     }
                     return elems;
                   })()}
-                  {isDev && (
+                  {isDev && hasNativeRuntime && (
                     <div style={{ marginTop: 8, width: '100%' }}>
                       <Alert
                         type="info"

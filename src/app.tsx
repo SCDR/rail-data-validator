@@ -2,6 +2,7 @@ import { LinkOutlined } from '@ant-design/icons';
 import { ReloadOutlined, VerticalAlignTopOutlined } from '@ant-design/icons';
 import type { Settings as LayoutSettings } from '@ant-design/pro-components';
 import { SettingDrawer } from '@ant-design/pro-components';
+import { isTauri } from '@tauri-apps/api/core';
 import type { RequestConfig, RunTimeLayoutConfig } from '@umijs/max';
 import { Link, history } from '@umijs/max';
 import React from 'react';
@@ -22,6 +23,29 @@ import { getCurrentUser } from './pages/user/login/loginDataHandler';
 const isDev = process.env.NODE_ENV === 'development';
 const _loginPath = '/login';
 
+function resolveSessionUser(): API.CurrentUser | undefined {
+  const currentUser = getCurrentUser();
+  if (currentUser) return currentUser;
+
+  if (
+    process.env.NODE_ENV === 'development' &&
+    history.location.pathname !== _loginPath
+  ) {
+    const localHost = ['localhost', '127.0.0.1', '[::1]', '10.0.2.2'].includes(
+      window.location.hostname,
+    );
+    if (localHost || isTauri()) {
+      // Keep the development session in memory and grant only ordinary user access.
+      return {
+        name: '本地开发用户',
+        userid: 'local-development-user',
+        access: 'user',
+      };
+    }
+  }
+  return undefined;
+}
+
 /**
  * @see https://umijs.org/docs/api/runtime-config#getinitialstate
  * */
@@ -31,14 +55,9 @@ export async function getInitialState(): Promise<{
   loading?: boolean;
   fetchUserInfo?: () => Promise<API.CurrentUser | undefined>;
 }> {
-  // 从本地存储恢复当前用户；未登录则为空
-  const current = getCurrentUser() as unknown as API.CurrentUser | null;
-  const fetchUserInfo = async () =>
-    getCurrentUser() as unknown as API.CurrentUser | undefined;
-
   return {
-    fetchUserInfo,
-    currentUser: current ?? undefined,
+    fetchUserInfo: async () => resolveSessionUser(),
+    currentUser: resolveSessionUser(),
     settings: defaultSettings as Partial<LayoutSettings>,
   };
 }
@@ -50,9 +69,7 @@ export const layout: RunTimeLayoutConfig = ({
 }) => {
   return {
     logo: '/logo.svg',
-    actionsRender: () => [
-      <Question key="doc" />,
-    ],
+    actionsRender: () => [<Question key="doc" />],
     avatarProps: {
       src: initialState?.currentUser?.avatar,
       title: <AvatarName />,
