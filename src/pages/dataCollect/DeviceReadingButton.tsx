@@ -1,3 +1,4 @@
+/** @jsxRuntime automatic */
 import { CheckCircleOutlined } from '@ant-design/icons';
 import { useModel } from '@umijs/max';
 import { Button, message } from 'antd';
@@ -6,7 +7,10 @@ import type { MeasurementKind } from '@/services/tm003/measurement';
 export type PointReading = { distance: string; height: string };
 
 export function SwapHeightButton({ onSwap }: { onSwap: () => void }) {
-  const { heightSign, swapHeightSign } = useModel('tm003');
+  const { heightSign, swapHeightSign } = useModel(
+    'tm003',
+    ({ heightSign, swapHeightSign }) => ({ heightSign, swapHeightSign }),
+  );
   return (
     <Button
       size="small"
@@ -32,7 +36,16 @@ type ReadingButtonProps =
 export default function DeviceReadingButton(props: ReadingButtonProps) {
   const kind = props.kind ?? 'distance';
   const { captureMm, capturePointMm, measurementReady, status, zero } =
-    useModel('tm003');
+    useModel(
+      'tm003',
+      ({ captureMm, capturePointMm, measurementReady, status, zero }) => ({
+        captureMm,
+        capturePointMm,
+        measurementReady,
+        status,
+        zero,
+      }),
+    );
 
   const fill = () => {
     if (status !== 'connected') {

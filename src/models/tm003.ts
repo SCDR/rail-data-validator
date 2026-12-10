@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   tm003Bluetooth,
   tm003BluetoothIssue,
@@ -245,7 +245,7 @@ export function useTm003Session(defaultMode: Mode = 'bluetooth') {
   };
 
   const latest = status === 'connected' && fresh ? readings.latest : null;
-  const freshReading = () => {
+  const freshReading = useCallback(() => {
     const frame = sample.current;
     if (
       status !== 'connected' ||
@@ -254,35 +254,47 @@ export function useTm003Session(defaultMode: Mode = 'bluetooth') {
     )
       return null;
     return frame.reading;
-  };
+  }, [status]);
 
-  const calibratedReading = (
-    kind: MeasurementKind,
-    reading: Tm003Reading | null,
-  ) => {
-    if (kind === 'distance' && zero === 'pending') return null;
-    if (kind === 'distance') return displacementMm(reading);
-    const height = pitchHeightMm(
-      reading,
-      measurementReady ? actualGaugeMm(reading) : null,
-      calibrations.height,
-      calibrations.pitch,
-    );
-    return height === null ? null : height * heightSign;
-  };
+  const calibratedReading = useCallback(
+    (kind: MeasurementKind, reading: Tm003Reading | null) => {
+      if (kind === 'distance' && zero === 'pending') return null;
+      if (kind === 'distance') return displacementMm(reading);
+      const height = pitchHeightMm(
+        reading,
+        measurementReady ? actualGaugeMm(reading) : null,
+        calibrations.height,
+        calibrations.pitch,
+      );
+      return height === null ? null : height * heightSign;
+    },
+    [zero, measurementReady, calibrations, heightSign],
+  );
 
-  const capturePointMm = (withHeight = true) => {
-    if (zeroRequest.current || !measurementReady) return null;
-    const reading = freshReading();
-    if (!withHeight) {
-      const distance = actualGaugeMm(reading);
-      return distance === null ? null : { distance, height: null };
-    }
-    const point = railPointMm(reading, calibrations.height, calibrations.pitch);
-    return point === null
-      ? null
-      : { ...point, height: point.height * heightSign };
-  };
+  // Stable between telemetry updates; take the latest frame only on click.
+  const captureMm = useCallback(
+    (kind: MeasurementKind) => calibratedReading(kind, freshReading()),
+    [calibratedReading, freshReading],
+  );
+  const capturePointMm = useCallback(
+    (withHeight = true) => {
+      if (zeroRequest.current || !measurementReady) return null;
+      const reading = freshReading();
+      if (!withHeight) {
+        const distance = actualGaugeMm(reading);
+        return distance === null ? null : { distance, height: null };
+      }
+      const point = railPointMm(reading, calibrations.height, calibrations.pitch);
+      return point === null
+        ? null
+        : { ...point, height: point.height * heightSign };
+    },
+    [measurementReady, freshReading, calibrations, heightSign],
+  );
+  const swapHeightSign = useCallback(
+    () => setHeightSign((sign) => (sign === 1 ? -1 : 1)),
+    [],
+  );
 
   const calibrate = (kind: 'height' | 'pitch', reference: number) => {
     if (zero === 'pending' || !Number.isFinite(reference)) return false;
@@ -333,12 +345,11 @@ export function useTm003Session(defaultMode: Mode = 'bluetooth') {
         ? tm003BluetoothIssue()
         : undefined,
     heightSign,
-    swapHeightSign: () => setHeightSign((sign) => (sign === 1 ? -1 : 1)),
+    swapHeightSign,
     calibrations,
     calibrate,
     resetCalibration,
-    captureMm: (kind: MeasurementKind) =>
-      calibratedReading(kind, freshReading()),
+    captureMm,
     capturePointMm,
     gaugeMm: measurementReady ? actualGaugeMm(latest) : null,
     heightMm: calibratedReading('height', latest),
