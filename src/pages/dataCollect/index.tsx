@@ -1,22 +1,47 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { useModel } from '@umijs/max';
-import { message, Space, Steps } from 'antd';
+import { Button, message, Space, Steps } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import ComplianceNotice from '@/components/ComplianceNotice';
-import RailDataCollector, {
-  GuardRailFlangeGrooveDataCollector,
-  OffsetDataCollector,
-  OtherDataCollector,
-  ReducedValueOfSwitchRailDataCollector,
-} from './dataCollector';
+import DeviceReadouts from './DeviceReadouts';
+import type { ColumnType } from '@/components/Validation/types';
+import MeasurementEntry, { OtherDataCollector } from './dataCollector';
+import type { PointReading } from './DeviceReadingButton';
+import {
+  DEFAULT_MEASUREMENT_HEAD_LENGTH_MM,
+  deductMeasurementHeads,
+  hasEntryValue,
+  makeMeasurementPoints,
+  measurementHeadCount,
+  measurementProgress,
+} from './measurementEntry';
 import { CSSTransition, SwitchTransition } from 'react-transition-group';
 
+const HEAD_LENGTH_KEY = 'dataCollect.measurementHeadLengthMm';
+
 const DataCollectorPage: React.FC = () => {
+  const [tm003Open, setTm003Open] = useState(false);
+  const guideDeviceConnection = useModel(
+    'tm003',
+    ({ status }) => status === 'idle',
+  );
+  const [headLengthMm, setHeadLengthMm] = useState(() => {
+    try {
+      const stored = window.localStorage.getItem(HEAD_LENGTH_KEY);
+      const length = Number(stored);
+      if (stored?.trim() && Number.isFinite(length * 2) && length >= 0) {
+        return length;
+      }
+    } catch {
+      // 读取不到本机设置时使用默认长度。
+    }
+    return DEFAULT_MEASUREMENT_HEAD_LENGTH_MM;
+  });
   // 简单值清洗：去除前后空格、限制长度、防止注入
   const sanitizeValue = (val: any) => {
     try {
-      if (typeof val !== 'string') return '';
-      const trimmed = val.trim();
+      if (typeof val !== 'string' && !Number.isFinite(val)) return '';
+      const trimmed = String(val).trim();
       if (trimmed.length > 100) return trimmed.slice(0, 100);
       if (/[<>]/.test(trimmed)) return trimmed.replace(/[<>]/g, '');
       return trimmed;
@@ -51,6 +76,8 @@ const DataCollectorPage: React.FC = () => {
   const otherColumns = getOtherColumnTypes();
 
   interface FormData {
+    actualGaugeColumns: string[];
+    measuredWithHeads?: Record<string, { value: string; deductionMm: number }>;
     gauge: {
       [key: string]: string | undefined;
     };
@@ -80,6 +107,7 @@ const DataCollectorPage: React.FC = () => {
       );
 
       return {
+        actualGaugeColumns: [],
         gauge: initGaugeValues,
         horizontal: initHorizontalValues,
       };
@@ -106,6 +134,7 @@ const DataCollectorPage: React.FC = () => {
     );
 
     return {
+      actualGaugeColumns: [],
       gauge: initGaugeValues,
       horizontal: initHorizontalValues,
     };
@@ -193,12 +222,13 @@ const DataCollectorPage: React.FC = () => {
     setOtherData,
     getOtherData,
     setStepStatus: setPersistedStepStatus,
-    getStepStatus: getPersistedStepStatus,
+    getActualGaugeColumns,
   } = useModel('collectorData');
 
   // 从 model 载入已保存数据
   useEffect(() => {
     try {
+      const actualGaugeColumns = getActualGaugeColumns();
       const sg = getStraightGauge();
       const sh = getStraightHorizontal();
       const cg = getCurvedGauge();
@@ -209,12 +239,12 @@ const DataCollectorPage: React.FC = () => {
       const sGuard = getStraightGuardRailFlangeGroove();
       const cGuard = getCurvedGuardRailFlangeGroove();
       const other = getOtherData();
-      const sStatus = getPersistedStepStatus();
 
       if (sg) {
         const parsed = JSON.parse(sg) as Record<string, string>;
         setStraightRailFormData((prev) => ({
           ...prev,
+          actualGaugeColumns: actualGaugeColumns.straight,
           gauge: Object.fromEntries(
             Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
           ),
@@ -233,6 +263,7 @@ const DataCollectorPage: React.FC = () => {
         const parsed = JSON.parse(cg) as Record<string, string>;
         setCurvedRailFormData((prev) => ({
           ...prev,
+          actualGaugeColumns: actualGaugeColumns.curved,
           gauge: Object.fromEntries(
             Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
           ),
@@ -325,14 +356,6 @@ const DataCollectorPage: React.FC = () => {
           ),
         );
       }
-      if (sStatus) {
-        const parsed = JSON.parse(sStatus) as Array<
-          'process' | 'wait' | 'finish' | 'error'
-        >;
-        if (Array.isArray(parsed) && parsed.length === 6) {
-          setStepStatus(parsed);
-        }
-      }
     } catch (e) {
       message.error('会话数据加载失败');
       console.error(e);
@@ -346,9 +369,6 @@ const DataCollectorPage: React.FC = () => {
   const straightGuardTimer = useRef<number>(undefined);
   const curvedGuardTimer = useRef<number>(undefined);
   const otherTimer = useRef<number>(undefined);
-  const stepStatusTimer = useRef<number>(undefined);
-  const straightRailsTimer = useRef<number>(undefined);
-  const curvedRailsTimer = useRef<number>(undefined);
 
   // 保存到 model（带500ms防抖）
   useEffect(() => {
@@ -433,64 +453,21 @@ const DataCollectorPage: React.FC = () => {
     };
   }, [curvedGuardFormData]);
 
-  // 直轨：轨距与水平的防抖保存
   useEffect(() => {
-    if (straightRailsTimer.current)
-      window.clearTimeout(straightRailsTimer.current);
-    straightRailsTimer.current = window.setTimeout(() => {
-      try {
-        const toStr = (obj: Record<string, string | number | undefined>) =>
-          Object.fromEntries(
-            Object.entries(obj).map(([k, v]) => [
-              k,
-              typeof v === 'string'
-                ? v
-                : v !== undefined && v !== null
-                  ? String(v)
-                  : '',
-            ]),
-          ) as Record<string, string>;
-        setStraightGauge(toStr(straightRailFormData.gauge));
-        setStraightHorizontal(toStr(straightRailFormData.horizontal));
-      } catch (e) {
-        message.error('直轨数据保存失败');
-        console.error(e);
-      }
-    }, 500);
-    return () => {
-      if (straightRailsTimer.current)
-        window.clearTimeout(straightRailsTimer.current);
-    };
-  }, [straightRailFormData]);
+    setStraightGauge(
+      straightRailFormData.gauge,
+      straightRailFormData.actualGaugeColumns,
+    );
+    setStraightHorizontal(straightRailFormData.horizontal);
+  }, [straightRailFormData, setStraightGauge, setStraightHorizontal]);
 
-  // 曲轨：轨距与水平的防抖保存
   useEffect(() => {
-    if (curvedRailsTimer.current) window.clearTimeout(curvedRailsTimer.current);
-    curvedRailsTimer.current = window.setTimeout(() => {
-      try {
-        const toStr = (obj: Record<string, string | number | undefined>) =>
-          Object.fromEntries(
-            Object.entries(obj).map(([k, v]) => [
-              k,
-              typeof v === 'string'
-                ? v
-                : v !== undefined && v !== null
-                  ? String(v)
-                  : '',
-            ]),
-          ) as Record<string, string>;
-        setCurvedGauge(toStr(curvedRailFormData.gauge));
-        setCurvedHorizontal(toStr(curvedRailFormData.horizontal));
-      } catch (e) {
-        message.error('曲轨数据保存失败');
-        console.error(e);
-      }
-    }, 500);
-    return () => {
-      if (curvedRailsTimer.current)
-        window.clearTimeout(curvedRailsTimer.current);
-    };
-  }, [curvedRailFormData]);
+    setCurvedGauge(
+      curvedRailFormData.gauge,
+      curvedRailFormData.actualGaugeColumns,
+    );
+    setCurvedHorizontal(curvedRailFormData.horizontal);
+  }, [curvedRailFormData, setCurvedGauge, setCurvedHorizontal]);
 
   useEffect(() => {
     if (otherTimer.current) window.clearTimeout(otherTimer.current);
@@ -507,390 +484,330 @@ const DataCollectorPage: React.FC = () => {
     };
   }, [otherFormData]);
 
-  // 分别跟踪轨距和水平的完成状态
-  const [isRailsComplete, setIsRailsComplete] = useState(false);
-  const [isHorizontalComplete, setIsHorizontalComplete] = useState(false);
-  const [_isCurvedComplete, _setIsCurvedComplete] = useState(false);
-
-  // 添加顶部引用
-  const topRef = useRef<HTMLDivElement | null>(null);
-  // 添加滚动位置状态
-  const [_isAtTop, setIsAtTop] = useState(true);
-  // 添加概览卡片在视口中的状态
-  const [_isOverviewInView, setIsOverviewInView] = useState(false);
-
-  // 滚动到顶部函数
-  const _scrollToTop = () => {
-    if (topRef.current) {
-      topRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
-  };
-  // 检查是否有概览需要显示
-  const hasOverview = isRailsComplete || isHorizontalComplete;
-
   const [currentStep, setCurrentStep] = useState(0);
-  const [_currentStepStatus, setCurrentStepStatus] = useState<
-    'process' | 'wait' | 'finish' | 'error'
-  >('process');
-  const [stepStatus, setStepStatus] = useState<
-    Array<'process' | 'wait' | 'finish' | 'error'>
-  >(['process', 'wait', 'wait', 'wait', 'wait', 'wait']);
   const [stepTransitionDirection, setStepTransitionDirection] = useState<
     'next' | 'prev'
   >('next');
   const stepTransitionRef = useRef<HTMLDivElement>(null);
 
+  const actualGaugeFields = (previous: FormData, name: string) =>
+    previous.actualGaugeColumns.includes(name)
+      ? previous.actualGaugeColumns
+      : [...previous.actualGaugeColumns, name];
+
+  const railPoints = (
+    data: FormData,
+    setData: React.Dispatch<React.SetStateAction<FormData>>,
+    gauge: ColumnType[],
+    horizontal: ColumnType[],
+  ) =>
+    makeMeasurementPoints([
+      {
+        columns: gauge,
+        values: data.gauge,
+        label: '轨距',
+        onChange: (name, value) => {
+          setData((previous) => ({
+            ...previous,
+            gauge: { ...previous.gauge, [name]: sanitizeValue(value) },
+            actualGaugeColumns: !hasEntryValue(previous.gauge[name])
+              ? actualGaugeFields(previous, name)
+              : previous.actualGaugeColumns,
+          }));
+        },
+      },
+      {
+        columns: horizontal,
+        values: data.horizontal,
+        label: '水平',
+        kind: 'height',
+        onChange: (name, value) => {
+          setData((previous) => ({
+            ...previous,
+            horizontal: {
+              ...previous.horizontal,
+              [name]: sanitizeValue(value),
+            },
+          }));
+        },
+      },
+    ]).map((point) => {
+      const name = point.name;
+      const headCount = measurementHeadCount(name);
+      if (headCount) {
+        const measurement = data.measuredWithHeads?.[name];
+        const applyDeduction = (value: string, length: number) => {
+          const measured = sanitizeValue(value);
+          const deductionMm = length * headCount;
+          setData((previous) => ({
+            ...previous,
+            measuredWithHeads: {
+              ...previous.measuredWithHeads,
+              [name]: { value: measured, deductionMm },
+            },
+            gauge: {
+              ...previous.gauge,
+              [name]: deductMeasurementHeads(measured, deductionMm),
+            },
+          }));
+        };
+        return {
+          ...point,
+          fields: point.fields.map((field) =>
+            field.groupLabel === '轨距'
+              ? {
+                  ...field,
+                  onChange: (value: string) =>
+                    applyDeduction(value, headLengthMm),
+                  headDeduction: {
+                    mm:
+                      measurement?.deductionMm ??
+                      (hasEntryValue(field.value)
+                        ? undefined
+                        : headLengthMm * headCount),
+                    measuredValue: measurement?.value,
+                    headLengthMm,
+                    onSave: (length: number) => {
+                      try {
+                        window.localStorage.setItem(
+                          HEAD_LENGTH_KEY,
+                          String(length),
+                        );
+                      } catch {
+                        return false;
+                      }
+                      setHeadLengthMm(length);
+                      if (measurement)
+                        applyDeduction(measurement.value, length);
+                      return true;
+                    },
+                  },
+                }
+              : field,
+          ),
+        };
+      }
+      return {
+        ...point,
+        trackGauge: {
+          legacyDeviation:
+            hasEntryValue(data.gauge[point.name]) &&
+            !data.actualGaugeColumns.includes(point.name),
+          onRead: (value: string) => {
+            setData((previous) => ({
+              ...previous,
+              gauge: { ...previous.gauge, [point.name]: value },
+              actualGaugeColumns: actualGaugeFields(previous, point.name),
+            }));
+          },
+        },
+      };
+    });
+
+  const fillRailPoint =
+    (setData: React.Dispatch<React.SetStateAction<FormData>>) =>
+    (name: string, { distance, height }: PointReading) =>
+      setData((previous) => ({
+        ...previous,
+        gauge: { ...previous.gauge, [name]: distance },
+        actualGaugeColumns: actualGaugeFields(previous, name),
+        horizontal: { ...previous.horizontal, [name]: height },
+      }));
+
+  const changeValue =
+    (
+      setData: React.Dispatch<
+        React.SetStateAction<Record<string, string | number | undefined>>
+      >,
+    ) =>
+    (name: string, value: string) =>
+      setData((previous) => ({ ...previous, [name]: value }));
+
+  const measurementSteps = [
+    {
+      title: '直轨数据',
+      entryTitle: '轨道数据逐项录入',
+      itemLabel: '个测点',
+      showValidationLink: true,
+      onFillPoint: fillRailPoint(setStraightRailFormData),
+      points: railPoints(
+        straightRailFormData,
+        setStraightRailFormData,
+        straightGaugeColumnTypes,
+        straightHorizontalColumnTypes,
+      ),
+    },
+    {
+      title: '曲轨数据',
+      entryTitle: '轨道数据逐项录入',
+      itemLabel: '个测点',
+      showValidationLink: true,
+      onFillPoint: fillRailPoint(setCurvedRailFormData),
+      points: railPoints(
+        curvedRailFormData,
+        setCurvedRailFormData,
+        curvedGaugeColumnTypes,
+        curvedHorizontalColumnTypes,
+      ),
+    },
+    {
+      title: '支距数据',
+      entryTitle: '支距数据逐项录入',
+      itemLabel: '项',
+      points: makeMeasurementPoints([
+        {
+          columns: offsetColumnTypes,
+          values: offsetFormData,
+          onChange: changeValue(setOffsetFormData),
+        },
+      ]),
+    },
+    {
+      title: '尖轨降低值',
+      entryTitle: '尖轨降低值逐项录入',
+      itemLabel: '项',
+      points: makeMeasurementPoints(
+        [
+          {
+            columns: straightReducedColumns,
+            values: straightReducedFormData,
+            onChange: changeValue(setStraightReducedFormData),
+            label: '直轨',
+          },
+          {
+            columns: curvedReducedColumns,
+            values: curvedReducedFormData,
+            onChange: changeValue(setCurvedReducedFormData),
+            label: '曲轨',
+          },
+        ],
+        'byGroup',
+      ),
+    },
+    {
+      title: '护轨轮缘槽',
+      entryTitle: '护轨轮缘槽逐项录入',
+      itemLabel: '项',
+      points: makeMeasurementPoints(
+        [
+          {
+            columns: straightGuardColumns,
+            values: straightGuardFormData,
+            onChange: changeValue(setStraightGuardFormData),
+            label: '直轨',
+          },
+          {
+            columns: curvedGuardColumns,
+            values: curvedGuardFormData,
+            onChange: changeValue(setCurvedGuardFormData),
+            label: '曲轨',
+          },
+        ],
+        'byGroup',
+      ),
+    },
+  ];
+
+  const completionStatus = ({
+    total,
+    completed,
+    started,
+  }: ReturnType<typeof measurementProgress>): 'finish' | 'process' | 'wait' =>
+    total > 0 && total === completed ? 'finish' : started ? 'process' : 'wait';
+  const [
+    straightStatus,
+    curvedStatus,
+    offsetStatus,
+    reducedStatus,
+    guardStatus,
+  ] = measurementSteps.map(({ points }) =>
+    completionStatus(measurementProgress(points)),
+  );
+  const otherCompleted = otherColumns.filter((column) =>
+    hasEntryValue(otherFormData[column.label]),
+  ).length;
+  const otherStatus = completionStatus({
+    total: otherColumns.length,
+    completed: otherCompleted,
+    started: otherCompleted > 0,
+  });
+
+  useEffect(() => {
+    setPersistedStepStatus([
+      straightStatus,
+      curvedStatus,
+      offsetStatus,
+      reducedStatus,
+      guardStatus,
+      otherStatus,
+    ]);
+  }, [
+    setPersistedStepStatus,
+    straightStatus,
+    curvedStatus,
+    offsetStatus,
+    reducedStatus,
+    guardStatus,
+    otherStatus,
+  ]);
+
+  const activeMeasurement = measurementSteps[currentStep];
+  const steps = [
+    straightStatus,
+    curvedStatus,
+    offsetStatus,
+    reducedStatus,
+    guardStatus,
+    otherStatus,
+  ];
   const onStepChange = (value: number) => {
-    setCurrentStepStatus('process');
-    const newStatus = [...stepStatus];
-    if (newStatus[currentStep] === 'wait') {
-      newStatus[currentStep] = 'process';
-    }
-    setStepStatus(newStatus);
     setStepTransitionDirection(value > currentStep ? 'next' : 'prev');
     setCurrentStep(value);
   };
 
-  // 直轨
-  useEffect(() => {
-    const railsComplete = straightGaugeColumnTypes
-      .filter((col) => !col.hidden)
-      .every((col) => {
-        const value = straightRailFormData.gauge[col.name];
-        const val = typeof value === 'string' ? value.trim() : '';
-        return val !== '';
-      });
-    setIsRailsComplete(railsComplete);
-  }, [straightRailFormData.gauge, straightGaugeColumnTypes]);
-
-  // 检查水平表单是否完成
-  useEffect(() => {
-    const horizontalComplete = straightHorizontalColumnTypes
-      .filter((col) => !col.hidden)
-      .every((col) => {
-        const value = straightRailFormData.horizontal[col.name];
-        const val = typeof value === 'string' ? value.trim() : '';
-        return val !== '';
-      });
-
-    setIsHorizontalComplete(horizontalComplete);
-  }, [straightRailFormData.horizontal, straightHorizontalColumnTypes]);
-
-  // 曲轨
-  useEffect(() => {
-    const railsComplete = curvedGaugeColumnTypes
-      .filter((col) => !col.hidden)
-      .every((col) => {
-        const value = curvedRailFormData.gauge[col.name];
-        const val = typeof value === 'string' ? value.trim() : '';
-        return val !== '';
-      });
-
-    setIsRailsComplete(railsComplete);
-  }, [curvedRailFormData.gauge, curvedGaugeColumnTypes]);
-
-  useEffect(() => {
-    const horizontalComplete = curvedHorizontalColumnTypes
-      .filter((col) => !col.hidden)
-      .every((col) => {
-        const value = curvedRailFormData.horizontal[col.name];
-        const val = typeof value === 'string' ? value.trim() : '';
-        return val !== '';
-      });
-
-    setIsHorizontalComplete(horizontalComplete);
-  }, [curvedRailFormData.horizontal, curvedHorizontalColumnTypes]);
-
-  // 步骤 0 完成度（直轨：轨距+水平两组均为100%则 finish）
-  useEffect(() => {
-    const gCols = straightGaugeColumnTypes.filter((c) => !c.hidden);
-    const hCols = straightHorizontalColumnTypes.filter((c) => !c.hidden);
-    const gAny = gCols.some((c) => {
-      const v = straightRailFormData.gauge[c.name];
-      const val = typeof v === 'string' ? v.trim() : v;
-      return val !== '' && val !== undefined;
-    });
-    const gAll = gCols.every((c) => {
-      const v = straightRailFormData.gauge[c.name];
-      const val = typeof v === 'string' ? v.trim() : v;
-      return val !== '' && val !== undefined;
-    });
-    const hAny = hCols.some((c) => {
-      const v = straightRailFormData.horizontal[c.name];
-      const val = typeof v === 'string' ? v.trim() : v;
-      return val !== '' && val !== undefined;
-    });
-    const hAll = hCols.every((c) => {
-      const v = straightRailFormData.horizontal[c.name];
-      const val = typeof v === 'string' ? v.trim() : v;
-      return val !== '' && val !== undefined;
-    });
-    const any = gAny || hAny;
-    const all = gAll && hAll;
-    setStepStatus((prev) => {
-      const next = [...prev];
-      next[0] = all ? 'finish' : any ? 'process' : 'wait';
-      return next;
-    });
-  }, [
-    straightRailFormData,
-    straightGaugeColumnTypes,
-    straightHorizontalColumnTypes,
-  ]);
-
-  // 步骤 1 完成度（曲轨：轨距+水平两组均为100%则 finish）
-  useEffect(() => {
-    const gCols = curvedGaugeColumnTypes.filter((c) => !c.hidden);
-    const hCols = curvedHorizontalColumnTypes.filter((c) => !c.hidden);
-    const gAny = gCols.some((c) => {
-      const v = curvedRailFormData.gauge[c.name];
-      const val = typeof v === 'string' ? v.trim() : v;
-      return val !== '' && val !== undefined;
-    });
-    const gAll = gCols.every((c) => {
-      const v = curvedRailFormData.gauge[c.name];
-      const val = typeof v === 'string' ? v.trim() : v;
-      return val !== '' && val !== undefined;
-    });
-    const hAny = hCols.some((c) => {
-      const v = curvedRailFormData.horizontal[c.name];
-      const val = typeof v === 'string' ? v.trim() : v;
-      return val !== '' && val !== undefined;
-    });
-    const hAll = hCols.every((c) => {
-      const v = curvedRailFormData.horizontal[c.name];
-      const val = typeof v === 'string' ? v.trim() : v;
-      return val !== '' && val !== undefined;
-    });
-    const any = gAny || hAny;
-    const all = gAll && hAll;
-    setStepStatus((prev) => {
-      const next = [...prev];
-      next[1] = all ? 'finish' : any ? 'process' : 'wait';
-      return next;
-    });
-  }, [curvedRailFormData, curvedGaugeColumnTypes, curvedHorizontalColumnTypes]);
-
-  // 新增步骤完成度（支距）
-  useEffect(() => {
-    const cols = offsetColumnTypes.filter((c) => !c.hidden);
-    const anyFilled = cols.some((c) => {
-      const v = offsetFormData[c.name];
-      return (typeof v === 'string' ? v.trim() : v) !== '' && v !== undefined;
-    });
-    const allFilled = cols.every((c) => {
-      const v = offsetFormData[c.name];
-      return (typeof v === 'string' ? v.trim() : v) !== '' && v !== undefined;
-    });
-    setStepStatus((prev) => {
-      const next = [...prev];
-      next[2] = allFilled ? 'finish' : anyFilled ? 'process' : 'wait';
-      return next;
-    });
-  }, [offsetFormData, offsetColumnTypes]);
-
-  // 新增步骤完成度（尖轨降低值：直轨+曲轨都完成才算完成）
-  useEffect(() => {
-    const sCols = straightReducedColumns.filter((c) => !c.hidden);
-    const cCols = curvedReducedColumns.filter((c) => !c.hidden);
-    const sAny = sCols.some((c) => {
-      const v = straightReducedFormData[c.name];
-      return (typeof v === 'string' ? v.trim() : v) !== '' && v !== undefined;
-    });
-    const sAll = sCols.every((c) => {
-      const v = straightReducedFormData[c.name];
-      return (typeof v === 'string' ? v.trim() : v) !== '' && v !== undefined;
-    });
-    const cAny = cCols.some((c) => {
-      const v = curvedReducedFormData[c.name];
-      return (typeof v === 'string' ? v.trim() : v) !== '' && v !== undefined;
-    });
-    const cAll = cCols.every((c) => {
-      const v = curvedReducedFormData[c.name];
-      return (typeof v === 'string' ? v.trim() : v) !== '' && v !== undefined;
-    });
-    const any = sAny || cAny;
-    const all = sAll && cAll;
-    setStepStatus((prev) => {
-      const next = [...prev];
-      next[3] = all ? 'finish' : any ? 'process' : 'wait';
-      return next;
-    });
-  }, [
-    straightReducedFormData,
-    curvedReducedFormData,
-    straightReducedColumns,
-    curvedReducedColumns,
-  ]);
-
-  // 新增步骤完成度（护轨轮缘槽：直轨+曲轨都完成才算完成）
-  useEffect(() => {
-    const sCols = straightGuardColumns.filter((c) => !c.hidden);
-    const cCols = curvedGuardColumns.filter((c) => !c.hidden);
-    const sAny = sCols.some((c) => {
-      const v = straightGuardFormData[c.name];
-      return (typeof v === 'string' ? v.trim() : v) !== '' && v !== undefined;
-    });
-    const sAll = sCols.every((c) => {
-      const v = straightGuardFormData[c.name];
-      return (typeof v === 'string' ? v.trim() : v) !== '' && v !== undefined;
-    });
-    const cAny = cCols.some((c) => {
-      const v = curvedGuardFormData[c.name];
-      return (typeof v === 'string' ? v.trim() : v) !== '' && v !== undefined;
-    });
-    const cAll = cCols.every((c) => {
-      const v = curvedGuardFormData[c.name];
-      return (typeof v === 'string' ? v.trim() : v) !== '' && v !== undefined;
-    });
-    const any = sAny || cAny;
-    const all = sAll && cAll;
-    setStepStatus((prev) => {
-      const next = [...prev];
-      next[4] = all ? 'finish' : any ? 'process' : 'wait';
-      return next;
-    });
-  }, [
-    straightGuardFormData,
-    curvedGuardFormData,
-    straightGuardColumns,
-    curvedGuardColumns,
-  ]);
-
-  // 新增步骤完成度（其他：所有label非空则完成）
-  useEffect(() => {
-    const labels = otherColumns.filter((c) => !c.hidden).map((c) => c.label);
-    const any = labels.some((l) => (otherFormData[l] ?? '').trim() !== '');
-    const all = labels.every((l) => (otherFormData[l] ?? '').trim() !== '');
-    setStepStatus((prev) => {
-      const next = [...prev];
-      next[5] = all ? 'finish' : any ? 'process' : 'wait';
-      return next;
-    });
-  }, [otherFormData, otherColumns]);
-
-  // Persist stepStatus to model (debounced)
-  useEffect(() => {
-    if (stepStatusTimer.current) window.clearTimeout(stepStatusTimer.current);
-    stepStatusTimer.current = window.setTimeout(() => {
-      try {
-        setPersistedStepStatus(stepStatus);
-      } catch (e) {
-        console.error(e);
-      }
-    }, 500);
-    return () => {
-      if (stepStatusTimer.current) window.clearTimeout(stepStatusTimer.current);
-    };
-  }, [stepStatus]);
-
-  // 监听滚动事件
-  useEffect(() => {
-    const handleScroll = () => {
-      setIsAtTop(window.scrollY === 0);
-      const overviewCards = document.querySelectorAll('.overview-card');
-      let anyInView = false;
-      overviewCards.forEach((card) => {
-        const rect = card.getBoundingClientRect();
-        if (rect.top < window.innerHeight && rect.bottom > 0) {
-          anyInView = true;
-        }
-      });
-      setIsOverviewInView(anyInView);
-    };
-
-    window.addEventListener('scroll', handleScroll);
-    handleScroll();
-    return () => {
-      window.removeEventListener('scroll', handleScroll);
-    };
-  }, [hasOverview]);
-
-  const handleStraightValidationComplete = (
-    railErrors: any[],
-    horizontalErrors: any[],
-  ) => {
-    const status: 'finish' | 'error' =
-      railErrors.length === 0 && horizontalErrors.length === 0
-        ? 'finish'
-        : 'error';
-    setCurrentStepStatus(status);
-    // 保留进度驱动的 stepStatus，不在这里覆盖
-  };
-
-  const handleCurvedValidationComplete = (
-    railErrors: any[],
-    horizontalErrors: any[],
-  ) => {
-    const status: 'finish' | 'error' =
-      railErrors.length === 0 && horizontalErrors.length === 0
-        ? 'finish'
-        : 'error';
-    setCurrentStepStatus(status);
-    // 保留进度驱动的 stepStatus，不在这里覆盖
-  };
-  // 最大步骤常量
-  const MAX_STEP = 6;
-
-  // 切换到下一个步骤
-  const handleNextStep = () => {
-    if (currentStep < MAX_STEP) {
-      setStepTransitionDirection('next');
-      setCurrentStep((prev) => prev + 1);
-    }
-  };
-
   return (
-    <PageContainer>
+    <PageContainer
+      extra={[
+        <Button
+          key="tm003"
+          className={
+            guideDeviceConnection && !tm003Open
+              ? 'collection-action-guide'
+              : undefined
+          }
+          onClick={() => setTm003Open(true)}
+        >
+          TM003 设备
+        </Button>,
+      ]}
+    >
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
         <ComplianceNotice style={{ marginTop: 12 }} />
+        <DeviceReadouts open={tm003Open} onClose={() => setTm003Open(false)} />
         <Steps
           type="navigation"
           direction="horizontal"
           size="small"
           current={currentStep}
           onChange={onStepChange}
-          // status={currentStepStatus}
           style={{ width: '100%', textAlign: 'left' }}
-          items={[
-            {
-              title: '直轨数据',
-              description: '填写直轨数据',
-              status: stepStatus[0],
-            },
-            {
-              title: '曲轨数据',
-              description: '填写曲轨数据',
-              status: stepStatus[1],
-            },
-            {
-              title: '支距数据',
-              description: '填写支距数据',
-              status: stepStatus[2],
-            },
-            {
-              title: '尖轨降低值',
-              description: '填写尖轨降低数据',
-              status: stepStatus[3],
-            },
-            {
-              title: '护轨轮缘槽',
-              description: '填写护轨轮缘槽数据',
-              status: stepStatus[4],
-            },
-            {
-              title: '其他',
-              description: '填写其他数据',
-              status: stepStatus[5],
-            },
-          ]}
-        ></Steps>
+          items={[...measurementSteps.map(({ title }) => title), '其他'].map(
+            (title, index) => ({
+              title,
+              status:
+                currentStep === index && steps[index] === 'wait'
+                  ? 'process'
+                  : steps[index],
+            }),
+          )}
+        />
 
         <SwitchTransition mode="out-in">
           <CSSTransition
             nodeRef={stepTransitionRef}
             key={currentStep}
             timeout={300}
+            onExit={() => stepTransitionRef.current?.setAttribute('inert', '')}
             classNames={
               stepTransitionDirection === 'next'
                 ? 'step-transition-next'
@@ -898,105 +815,19 @@ const DataCollectorPage: React.FC = () => {
             }
           >
             <div ref={stepTransitionRef} style={{ width: '100%' }}>
-              {currentStep === 0 && (
-                <RailDataCollector
-                  initialGaugeData={straightRailFormData.gauge}
-                  initialHorizontalData={straightRailFormData.horizontal}
-                  gaugeColumns={straightGaugeColumnTypes.filter(
-                    (col) => !col.hidden,
-                  )}
-                  horizontalColumns={straightHorizontalColumnTypes.filter(
-                    (col) => !col.hidden,
-                  )}
-                  handleNextStep={handleNextStep}
-                  onDataChange={(type, data) => {
-                    const sanitized = Object.fromEntries(
-                      Object.entries(data).map(([k, v]) => [
-                        k,
-                        sanitizeValue(v),
-                      ]),
-                    );
-                    setStraightRailFormData((prev) => ({
-                      ...prev,
-                      [type]: sanitized,
-                    }));
-                  }}
-                  onValidationComplete={handleStraightValidationComplete}
+              {activeMeasurement ? (
+                <MeasurementEntry
+                  title={activeMeasurement.entryTitle}
+                  points={activeMeasurement.points}
+                  itemLabel={activeMeasurement.itemLabel}
+                  showValidationLink={activeMeasurement.showValidationLink}
+                  onFillPoint={activeMeasurement.onFillPoint}
+                  onComplete={() => onStepChange(currentStep + 1)}
                 />
-              )}
-
-              {currentStep === 1 && (
-                <RailDataCollector
-                  initialGaugeData={Object.fromEntries(
-                    Object.entries(curvedRailFormData.gauge).map(([k, v]) => [
-                      k,
-                      v ?? '',
-                    ]),
-                  )}
-                  initialHorizontalData={Object.fromEntries(
-                    Object.entries(curvedRailFormData.horizontal).map(
-                      ([k, v]) => [k, v ?? ''],
-                    ),
-                  )}
-                  gaugeColumns={curvedGaugeColumnTypes.filter(
-                    (col) => !col.hidden,
-                  )}
-                  horizontalColumns={curvedHorizontalColumnTypes.filter(
-                    (col) => !col.hidden,
-                  )}
-                  handleNextStep={handleNextStep}
-                  onDataChange={(type, data) => {
-                    const sanitized = Object.fromEntries(
-                      Object.entries(data).map(([k, v]) => [
-                        k,
-                        sanitizeValue(v),
-                      ]),
-                    );
-                    setCurvedRailFormData((prev) => ({
-                      ...prev,
-                      [type]: sanitized,
-                    }));
-                  }}
-                  onValidationComplete={handleCurvedValidationComplete}
-                />
-              )}
-
-              {currentStep === 2 && (
-                <OffsetDataCollector
-                  initialData={offsetFormData}
-                  onDataChange={(data) => setOffsetFormData(data)}
-                  handleNextStep={handleNextStep}
-                />
-              )}
-
-              {currentStep === 3 && (
-                <ReducedValueOfSwitchRailDataCollector
-                  initialStraightData={straightReducedFormData}
-                  initialCurvedData={curvedReducedFormData}
-                  onDataChange={(type, data) => {
-                    if (type === 'straight') setStraightReducedFormData(data);
-                    else setCurvedReducedFormData(data);
-                  }}
-                  handleNextStep={handleNextStep}
-                />
-              )}
-
-              {currentStep === 4 && (
-                <GuardRailFlangeGrooveDataCollector
-                  initialStraightData={straightGuardFormData}
-                  initialCurvedData={curvedGuardFormData}
-                  onDataChange={(type, data) => {
-                    if (type === 'straight') setStraightGuardFormData(data);
-                    else setCurvedGuardFormData(data);
-                  }}
-                  handleNextStep={handleNextStep}
-                />
-              )}
-
-              {currentStep === 5 && (
+              ) : (
                 <OtherDataCollector
                   initialData={otherFormData}
-                  onDataChange={(data) => setOtherFormData(data)}
+                  onDataChange={setOtherFormData}
                 />
               )}
             </div>
