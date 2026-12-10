@@ -75,6 +75,13 @@ export function listDataSets(): FixedColumnDataSet[] {
   return typedConfig.datasets || [];
 }
 
+export function defaultDataSetId(): string {
+  const datasets = listDataSets();
+  return (
+    datasets.find((dataset) => dataset.isDefault)?.id ?? datasets[0]?.id ?? ''
+  );
+}
+
 export function getDataSet(id: string): FixedColumnDataSet | undefined {
   return (typedConfig.datasets || []).find((d) => d.id === id);
 }
@@ -106,6 +113,15 @@ export function getFixedValue(
   }
   // 回退：全局默认
   return ds.columns?.[columnName];
+}
+
+export function getGaugeBaselineMm(
+  id: string,
+  columnName: string,
+  trackType: 'straight' | 'curved',
+): number | null {
+  const value = Number(getFixedValue(id, columnName, { trackType }));
+  return Number.isFinite(value) && value > 0 ? value : null;
 }
 
 /**

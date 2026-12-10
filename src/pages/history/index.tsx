@@ -97,9 +97,10 @@ export default function History() {
         return;
       }
       const p = detail.payload || {};
-      collector.setStraightGauge(p.straightGauge || {});
+      collector.restoreGaugeReferences(p.references?.datasetId ?? p.datasetId, p.references);
+      collector.setStraightGauge(p.straightGauge || {}, p.actualGaugeColumns?.straight ?? []);
       collector.setStraightHorizontal(p.straightHorizontal || {});
-      collector.setCurvedGauge(p.curvedGauge || {});
+      collector.setCurvedGauge(p.curvedGauge || {}, p.actualGaugeColumns?.curved ?? []);
       collector.setCurvedHorizontal(p.curvedHorizontal || {});
       collector.setOffsetData(p.offset || {});
       collector.setStraightReducedValue(p.straightReduced || {});
@@ -152,6 +153,9 @@ export default function History() {
         curvedGuard: JSON.parse(collector.getCurvedGuardRailFlangeGroove()),
         other: JSON.parse(collector.getOtherData()),
         stepStatus: JSON.parse(collector.getStepStatus()),
+        datasetId: collector.getGaugeDatasetId(),
+        actualGaugeColumns: collector.getActualGaugeColumns(),
+        references: collector.getGaugeReferenceSnapshot(),
       };
 
       // 合并登录用户信息到元数据，便于后续导出报表显示
@@ -194,6 +198,9 @@ export default function History() {
         curvedGuard: JSON.parse(collector.getCurvedGuardRailFlangeGroove()),
         other: JSON.parse(collector.getOtherData()),
         stepStatus: JSON.parse(collector.getStepStatus()),
+        datasetId: collector.getGaugeDatasetId(),
+        actualGaugeColumns: collector.getActualGaugeColumns(),
+        references: { ...detail.payload?.references, ...collector.getGaugeReferenceSnapshot() },
       };
       // 保留原有元数据，并更新当前登录用户信息
       const metaWithUser = {

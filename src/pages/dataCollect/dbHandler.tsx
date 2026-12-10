@@ -1,4 +1,5 @@
 import { DbUtils } from '../../utils/DbUtils';
+import type { ActualGaugeColumns } from '@/models/collectorData';
 
 // 与页面/模型保持一致的类型
 export type NumericData = Record<string, string | number | undefined>;
@@ -10,6 +11,7 @@ export type DataCollectPayload = {
   straightGauge: NumericData;
   straightHorizontal: NumericData;
   curvedGauge: NumericData;
+  actualGaugeColumns?: ActualGaugeColumns;
   curvedHorizontal: NumericData;
   offset: NumericData;
   straightReduced: NumericData;

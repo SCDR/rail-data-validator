@@ -107,6 +107,8 @@ const OutputPage: React.FC = () => {
   // 读取采集到的数据
   const {
     getStraightGauge,
+    getActualGaugeColumns,
+    getGaugeDatasetId,
     getStraightHorizontal,
     getCurvedGauge,
     getCurvedHorizontal,
@@ -201,7 +203,7 @@ const OutputPage: React.FC = () => {
       const v = new DataValidator();
       configureRules(v, columns);
       // 注入 datasetId 供自定义规则获取参考值
-      return v.validateAll([{ ...values, datasetId: datasetIdForPreview }]);
+      return v.validateAll([{ ...values, datasetId: datasetIdForPreview || getGaugeDatasetId() }]);
     } catch {
       return [];
     }
@@ -210,7 +212,7 @@ const OutputPage: React.FC = () => {
   const straightGaugeErrors = computeErrors(
     sgValues,
     straightGaugeColumns,
-    (v, cols) => RuleConfigurator.configureRailRules(v, cols),
+    (v, cols) => RuleConfigurator.configureRailRules(v, cols, getActualGaugeColumns().straight),
   );
   const straightHorizontalErrors = computeErrors(
     shValues,
@@ -220,7 +222,7 @@ const OutputPage: React.FC = () => {
   const curvedGaugeErrors = computeErrors(
     cgValues,
     curvedGaugeColumns,
-    (v, cols) => RuleConfigurator.configureRailRules(v, cols),
+    (v, cols) => RuleConfigurator.configureRailRules(v, cols, getActualGaugeColumns().curved),
   );
   const curvedHorizontalErrors = computeErrors(
     chValues,

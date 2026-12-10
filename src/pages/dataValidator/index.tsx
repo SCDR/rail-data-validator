@@ -192,10 +192,6 @@ const DataValidatorPage: React.FC = () => {
 
     // 参考数据集选择（避免硬编码 default）
     const datasets = fixedColumnData.listDataSets();
-    const [datasetId, setDatasetId] = useState<string>(() => {
-        const def = datasets.find((d) => d.isDefault === true);
-        return def ? def.id : datasets[0]?.id || 'default';
-    });
     const datasetOptions = datasets.map((d) => ({
         value: d.id,
         label: d.name || d.id,
@@ -362,8 +358,14 @@ const DataValidatorPage: React.FC = () => {
         setOtherData,
         setStepStatus: setPersistedStepStatus,
         getStepStatus: getPersistedStepStatus,
+        getGaugeDatasetId,
+        getActualGaugeColumns,
+        setGaugeDatasetId,
+        getGaugeBaseline,
         setUid,
     } = useModel('collectorData');
+    const [datasetId, setDatasetId] = useState(getGaugeDatasetId);
+
     // 存储加载状态
     const [storageStatus, setStorageStatus] = useState<
         'idle' | 'loading' | 'success' | 'error'
@@ -932,14 +934,14 @@ const DataValidatorPage: React.FC = () => {
                 };
 
                 const straightGaugeRef = collectMap(straightGaugeColumnTypes, (n) =>
-                    pickByTrack(n, 'straight'),
+                    n ? getGaugeBaseline(datasetId, 'straight', n) ?? pickByTrack(n, 'straight') : undefined,
                 );
                 const straightHorizontalRef = collectMap(
                     straightHorizontalColumnTypes,
                     (n) => pickByTrack(n, 'straight'),
                 );
                 const curvedGaugeRef = collectMap(curvedGaugeColumnTypes, (n) =>
-                    pickByTrack(n, 'curved'),
+                    n ? getGaugeBaseline(datasetId, 'curved', n) ?? pickByTrack(n, 'curved') : undefined,
                 );
                 const curvedHorizontalRef = collectMap(
                     curvedHorizontalColumnTypes,
@@ -1024,6 +1026,7 @@ const DataValidatorPage: React.FC = () => {
                 })(),
                 references,
                 datasetId,
+                actualGaugeColumns: getActualGaugeColumns(),
             };
 
             const uidInput = (values as any)?.uid?.trim();
@@ -2234,7 +2237,7 @@ const DataValidatorPage: React.FC = () => {
                             ]}
                             columns={straightGaugeColumnTypes}
                             configureRules={(validator, cols) =>
-                                RuleConfigurator.configureRailRules(validator, cols)
+                                RuleConfigurator.configureRailRules(validator, cols, getActualGaugeColumns().straight)
                             }
                             onValidationComplete={(errors) => {
                                 setStraightGaugeErrors(errors);
@@ -2339,7 +2342,7 @@ const DataValidatorPage: React.FC = () => {
                             ]}
                             columns={curvedGaugeColumnTypes}
                             configureRules={(validator, cols) =>
-                                RuleConfigurator.configureRailRules(validator, cols)
+                                RuleConfigurator.configureRailRules(validator, cols, getActualGaugeColumns().curved)
                             }
                             onValidationComplete={(errors) => {
                                 setcurvedGaugeErrors(errors);
@@ -2489,7 +2492,10 @@ const DataValidatorPage: React.FC = () => {
                         <Select
                             size="small"
                             value={datasetId}
-                            onChange={setDatasetId}
+                            onChange={(id) => {
+                                setGaugeDatasetId(id);
+                                setDatasetId(id);
+                            }}
                             options={datasetOptions}
                             style={{ minWidth: 200 }}
                         />

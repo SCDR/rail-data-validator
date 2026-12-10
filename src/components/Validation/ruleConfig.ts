@@ -22,7 +22,9 @@ export class RuleConfigurator {
   static configureRailRules(
     validator: DataValidator,
     columns: ColumnType[],
+    actualGaugeColumns: string[] = [],
   ): void {
+    const actualGauges = new Set(actualGaugeColumns);
     // 配置轨距表的规则
     const railRangeRules = [
         { column: 'ExtraCol1', min: -3, max: 6 }, // 坡度结束列，取值范围-3到6
@@ -76,14 +78,23 @@ export class RuleConfigurator {
       // 如果列存在且未隐藏，则添加验证规则
       if (column && !column.hidden) {
         // 添加数值范围验证规则
+        const range = new RangeRule(
+          `${rule.column}_range`,
+          rule.column,
+          rule.min,
+          rule.max,
+        );
         validator.addColumnRule(
           rule.column,
-          new RangeRule(
-            `${rule.column}_range`,
-            rule.column,
-            rule.min,
-            rule.max,
-          ),
+          actualGauges.has(rule.column)
+            ? new CustomRule(range.ruleName, rule.column, (value, row, index) => {
+                const reference = fixedColumnData.getFixedValue(row.datasetId || 'default', rule.column, { trackType });
+                const baseline = Number(reference);
+                if (!Number.isFinite(baseline) || baseline <= 0 || value === '' || value == null)
+                  return null;
+                return range.validate(Number(value) - baseline, row, index);
+              })
+            : range,
         );
         // 添加数据类型验证规则（必须是数字）
         validator.addColumnRule(
@@ -94,7 +105,7 @@ export class RuleConfigurator {
     });
 
     // 为部分列添加“当前值 + 参考值 < 1456”的自定义规则
-    railColumns
+    [...new Set([...railColumns, ...actualGauges])]
     .filter((column) => {
         return column !== 'CheckIntervalCol' && column !== 'GuardDistanceCol';
     }).forEach((colName) => {
@@ -131,15 +142,18 @@ export class RuleConfigurator {
                 : typeof refRaw === 'string' && refRaw.trim() !== ''
                   ? Number(refRaw)
                   : null;
-            if (rNum === null || Number.isNaN(rNum)) return null; // 无参考或不可解析则跳过
+            if (actualGauges.has(colName) && vNum <= 0) {
+              return new ValidationError([colName], rowIndex, `${colName}_positive`, '实际轨距必须大于 0 mm');
+            }
+            if (!actualGauges.has(colName) && (rNum === null || Number.isNaN(rNum))) return null;
 
-            const sum = vNum + rNum;
+            const sum = actualGauges.has(colName) ? vNum : vNum + (rNum ?? 0);
             if (sum >= 1456) {
               return new ValidationError(
                 [colName],
                 rowIndex,
                 `${colName}_sum_with_reference_less_than_1456_fatal`,
-                `当前值(${vNum})与参考值(${rNum})之和必须小于1456，目前为 ${sum}`,
+                `实际轨距必须小于1456 mm，目前为 ${sum} mm`,
               );
             }
             return null;
