@@ -686,6 +686,11 @@ export const CategoryDataValidator: React.FC<CategoryDataValidatorProps> = ({
   const [errors, setErrors] = useState<ValidationError[]>([]);
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const onValidationCompleteRef = React.useRef(onValidationComplete);
+
+  useEffect(() => {
+    onValidationCompleteRef.current = onValidationComplete;
+  }, [onValidationComplete]);
 
   const isComplete = React.useMemo(() => {
     if (!data || data.length === 0) return false;
@@ -716,13 +721,13 @@ export const CategoryDataValidator: React.FC<CategoryDataValidatorProps> = ({
   }, []);
   const ellipsisRows = viewportWidth < 576 ? 2 : viewportWidth < 992 ? 3 : 4;
 
-  const validate = async (): Promise<ValidationError[]> => {
+  const validate = React.useCallback(async (): Promise<ValidationError[]> => {
     setLoading(true);
     try {
       if (!isComplete) {
         setErrors([]);
         setStats(null);
-        if (onValidationComplete) onValidationComplete([]);
+        onValidationCompleteRef.current?.([]);
         return [];
       }
       const v = new DataValidator();
@@ -730,26 +735,19 @@ export const CategoryDataValidator: React.FC<CategoryDataValidatorProps> = ({
       const errs = v.validateAll(data);
       setErrors(errs);
       setStats(v.getErrorStatistics());
-      if (onValidationComplete) onValidationComplete(errs);
+      onValidationCompleteRef.current?.(errs);
       return errs;
     } finally {
       setLoading(false);
     }
-  };
+  }, [columns, configureRules, data, isComplete]);
 
-  // 自动：当类别数据或列配置变化时，触发校验（防抖）
-  const categoryAutoValidateTimerRef = React.useRef<number | null>(null);
-  React.useEffect(() => {
-    if (categoryAutoValidateTimerRef.current)
-      window.clearTimeout(categoryAutoValidateTimerRef.current);
-    categoryAutoValidateTimerRef.current = window.setTimeout(() => {
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
       validate().catch((e) => console.error('类别数据更新校验失败:', e));
     }, 300);
-    return () => {
-      if (categoryAutoValidateTimerRef.current)
-        window.clearTimeout(categoryAutoValidateTimerRef.current);
-    };
-  }, [data, columns]);
+    return () => window.clearTimeout(timer);
+  }, [validate]);
 
   const renderErrorStatsGeneral = (
     s: any,

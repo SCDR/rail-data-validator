@@ -21,7 +21,7 @@ import {
     Modal,
     Select,
 } from 'antd';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ComplianceNotice from '@/components/ComplianceNotice';
 import type { ColumnType, DataRow } from '@/components/Validation/types';
 import { DataValidator } from '@/components/Validation/validator';
@@ -77,6 +77,21 @@ const useContainerColumns = (ref: React.RefObject<HTMLElement | null>) => {
     }, [ref]);
     return cols;
 };
+
+const toStringRecord = (obj: {
+    [key: string]: string | undefined;
+}): Record<string, string> => {
+    return Object.fromEntries(
+        Object.entries(obj).map(([k, v]) => [k, typeof v === 'string' ? v : '']),
+    ) as Record<string, string>;
+};
+
+function useValidationRows(values: Record<string, string | undefined>, datasetId?: string): DataRow[] {
+    return useMemo(() => {
+        const row = toStringRecord(values);
+        return [datasetId === undefined ? row : { ...row, datasetId }];
+    }, [values, datasetId]);
+}
 
 const DataValidatorPage: React.FC = () => {
     // 获取当前登录用户信息（用于写入记录元数据）
@@ -164,31 +179,30 @@ const DataValidatorPage: React.FC = () => {
         }
     };
 
+    const columnTypes = useModel('columnTypes');
     const {
-        getStraightGaugeColumnTypes,
-        getStraightHorizontalColumnTypes,
-        getCurvedGaugeColumnTypes,
-        getCurvedHorizontalColumnTypes,
-        getOffsetColumnTypes,
-        getStraightReducedValueOfSwitchRailColumnTypes,
-        getCurvedReducedValueOfSwitchRailColumnTypes,
-        getStraightGuardRailFlangeGrooveColumnTypes,
-        getCurvedGuardRailFlangeGrooveColumnTypes,
-        getOtherColumnTypes,
-    } = useModel('columnTypes');
-    const straightGaugeColumnTypes = getStraightGaugeColumnTypes();
-    const straightHorizontalColumnTypes = getStraightHorizontalColumnTypes();
-    const curvedGaugeColumnTypes = getCurvedGaugeColumnTypes();
-    const curvedHorizontalColumnTypes = getCurvedHorizontalColumnTypes();
-    const offsetColumnTypes = getOffsetColumnTypes();
-    const straightReducedColumnTypes =
-        getStraightReducedValueOfSwitchRailColumnTypes();
-    const curvedReducedColumnTypes =
-        getCurvedReducedValueOfSwitchRailColumnTypes();
-    const straightGuardColumnTypes =
-        getStraightGuardRailFlangeGrooveColumnTypes();
-    const curvedGuardColumnTypes = getCurvedGuardRailFlangeGrooveColumnTypes();
-    const otherColumnTypes = getOtherColumnTypes();
+        straightGaugeColumnTypes,
+        straightHorizontalColumnTypes,
+        curvedGaugeColumnTypes,
+        curvedHorizontalColumnTypes,
+        offsetColumnTypes,
+        straightReducedColumnTypes,
+        curvedReducedColumnTypes,
+        straightGuardColumnTypes,
+        curvedGuardColumnTypes,
+        otherColumnTypes,
+    } = useMemo(() => ({
+        straightGaugeColumnTypes: columnTypes.getStraightGaugeColumnTypes(),
+        straightHorizontalColumnTypes: columnTypes.getStraightHorizontalColumnTypes(),
+        curvedGaugeColumnTypes: columnTypes.getCurvedGaugeColumnTypes(),
+        curvedHorizontalColumnTypes: columnTypes.getCurvedHorizontalColumnTypes(),
+        offsetColumnTypes: columnTypes.getOffsetColumnTypes(),
+        straightReducedColumnTypes: columnTypes.getStraightReducedValueOfSwitchRailColumnTypes(),
+        curvedReducedColumnTypes: columnTypes.getCurvedReducedValueOfSwitchRailColumnTypes(),
+        straightGuardColumnTypes: columnTypes.getStraightGuardRailFlangeGrooveColumnTypes(),
+        curvedGuardColumnTypes: columnTypes.getCurvedGuardRailFlangeGrooveColumnTypes(),
+        otherColumnTypes: columnTypes.getOtherColumnTypes(),
+    }), [columnTypes]);
 
     // 参考数据集选择（避免硬编码 default）
     const datasets = fixedColumnData.listDataSets();
@@ -365,6 +379,28 @@ const DataValidatorPage: React.FC = () => {
         setUid,
     } = useModel('collectorData');
     const [datasetId, setDatasetId] = useState(getGaugeDatasetId);
+
+    const straightGaugeRows = useValidationRows(straightRailFormData.gauge, datasetId);
+    const straightHorizontalRows = useValidationRows(straightRailFormData.horizontal);
+    const curvedGaugeRows = useValidationRows(curvedRailFormData.gauge, datasetId);
+    const curvedHorizontalRows = useValidationRows(curvedRailFormData.horizontal);
+    const offsetRows = useValidationRows(offsetFormData);
+    const straightReducedRows = useValidationRows(straightReducedFormData);
+    const curvedReducedRows = useValidationRows(curvedReducedFormData);
+    const straightGuardRows = useValidationRows(straightGuardFormData);
+    const curvedGuardRows = useValidationRows(curvedGuardFormData);
+
+    const { straight: actualStraightGauge, curved: actualCurvedGauge } = getActualGaugeColumns();
+    const configureStraightGaugeRules = useCallback(
+        (validator: DataValidator, columns: ColumnType[]) =>
+            RuleConfigurator.configureRailRules(validator, columns, actualStraightGauge),
+        [actualStraightGauge],
+    );
+    const configureCurvedGaugeRules = useCallback(
+        (validator: DataValidator, columns: ColumnType[]) =>
+            RuleConfigurator.configureRailRules(validator, columns, actualCurvedGauge),
+        [actualCurvedGauge],
+    );
 
     // 存储加载状态
     const [storageStatus, setStorageStatus] = useState<
@@ -644,14 +680,6 @@ const DataValidatorPage: React.FC = () => {
     // 获取表单字段值
     const _getFieldValue = (fieldPath: any) => {
         return straightForm.getFieldValue(fieldPath) || '';
-    };
-
-    const toStringRecord = (obj: {
-        [key: string]: string | undefined;
-    }): Record<string, string> => {
-        return Object.fromEntries(
-            Object.entries(obj).map(([k, v]) => [k, typeof v === 'string' ? v : '']),
-        ) as Record<string, string>;
     };
 
     const isSectionComplete = (
@@ -2232,13 +2260,9 @@ const DataValidatorPage: React.FC = () => {
 
                         <CategoryDataValidator
                             title="直轨轨距"
-                            data={[
-                                { ...toStringRecord(straightRailFormData.gauge), datasetId },
-                            ]}
+                            data={straightGaugeRows}
                             columns={straightGaugeColumnTypes}
-                            configureRules={(validator, cols) =>
-                                RuleConfigurator.configureRailRules(validator, cols, getActualGaugeColumns().straight)
-                            }
+                            configureRules={configureStraightGaugeRules}
                             onValidationComplete={(errors) => {
                                 setStraightGaugeErrors(errors);
                                 const ok =
@@ -2286,11 +2310,9 @@ const DataValidatorPage: React.FC = () => {
 
                         <CategoryDataValidator
                             title="直轨水平"
-                            data={[toStringRecord(straightRailFormData.horizontal)]}
+                            data={straightHorizontalRows}
                             columns={straightHorizontalColumnTypes}
-                            configureRules={(validator, cols) =>
-                                RuleConfigurator.configureHorizontalRules(validator, cols)
-                            }
+                            configureRules={RuleConfigurator.configureHorizontalRules}
                             onValidationComplete={(errors) => {
                                 setStraightHorizontalErrors(errors);
                                 const ok =
@@ -2337,13 +2359,9 @@ const DataValidatorPage: React.FC = () => {
 
                         <CategoryDataValidator
                             title="曲轨轨距"
-                            data={[
-                                { ...toStringRecord(curvedRailFormData.gauge), datasetId },
-                            ]}
+                            data={curvedGaugeRows}
                             columns={curvedGaugeColumnTypes}
-                            configureRules={(validator, cols) =>
-                                RuleConfigurator.configureRailRules(validator, cols, getActualGaugeColumns().curved)
-                            }
+                            configureRules={configureCurvedGaugeRules}
                             onValidationComplete={(errors) => {
                                 setcurvedGaugeErrors(errors);
                                 const ok =
@@ -2391,11 +2409,9 @@ const DataValidatorPage: React.FC = () => {
 
                         <CategoryDataValidator
                             title="曲轨水平"
-                            data={[toStringRecord(curvedRailFormData.horizontal)]}
+                            data={curvedHorizontalRows}
                             columns={curvedHorizontalColumnTypes}
-                            configureRules={(validator, cols) =>
-                                RuleConfigurator.configureHorizontalRules(validator, cols)
-                            }
+                            configureRules={RuleConfigurator.configureHorizontalRules}
                             onValidationComplete={(errors) => {
                                 setcurvedHorizontalErrors(errors);
                                 const ok =
@@ -2562,11 +2578,9 @@ const DataValidatorPage: React.FC = () => {
                             <Space direction="vertical">
                                 <CategoryDataValidator
                                     title="支距"
-                                    data={[toStringRecord(offsetFormData)]}
+                                    data={offsetRows}
                                     columns={offsetColumnTypes}
-                                    configureRules={(v, cols) =>
-                                        RuleConfigurator.configureOffsetRules(v, cols)
-                                    }
+                                    configureRules={RuleConfigurator.configureOffsetRules}
                                     onValidationComplete={(errs) => {
                                         setOffsetErrors(errs);
                                         const v = new DataValidator();
@@ -2609,14 +2623,9 @@ const DataValidatorPage: React.FC = () => {
                                 />
                                 <CategoryDataValidator
                                     title="直轨尖轨降低值"
-                                    data={[toStringRecord(straightReducedFormData)]}
+                                    data={straightReducedRows}
                                     columns={straightReducedColumnTypes}
-                                    configureRules={(validator, cols) =>
-                                        RuleConfigurator.configureSwitchRailReducedRules(
-                                            validator,
-                                            cols,
-                                        )
-                                    }
+                                    configureRules={RuleConfigurator.configureSwitchRailReducedRules}
                                 />
                             </Space>
                         </Col>
@@ -2648,14 +2657,9 @@ const DataValidatorPage: React.FC = () => {
                                 />
                                 <CategoryDataValidator
                                     title="曲轨尖轨降低值"
-                                    data={[toStringRecord(curvedReducedFormData)]}
+                                    data={curvedReducedRows}
                                     columns={curvedReducedColumnTypes}
-                                    configureRules={(validator, cols) =>
-                                        RuleConfigurator.configureSwitchRailReducedRules(
-                                            validator,
-                                            cols,
-                                        )
-                                    }
+                                    configureRules={RuleConfigurator.configureSwitchRailReducedRules}
                                 />
                             </Space>
                         </Col>
@@ -2693,14 +2697,9 @@ const DataValidatorPage: React.FC = () => {
                                 />
                                 <CategoryDataValidator
                                     title="直轨护轨轮缘槽"
-                                    data={[toStringRecord(straightGuardFormData)]}
+                                    data={straightGuardRows}
                                     columns={straightGuardColumnTypes}
-                                    configureRules={(validator, cols) =>
-                                        RuleConfigurator.configureGuardRailFlangeGrooveRules(
-                                            validator,
-                                            cols,
-                                        )
-                                    }
+                                    configureRules={RuleConfigurator.configureGuardRailFlangeGrooveRules}
                                 />
                             </Space>
                         </Col>
@@ -2734,14 +2733,9 @@ const DataValidatorPage: React.FC = () => {
                                 />
                                 <CategoryDataValidator
                                     title="曲轨护轨轮缘槽"
-                                    data={[toStringRecord(curvedGuardFormData)]}
+                                    data={curvedGuardRows}
                                     columns={curvedGuardColumnTypes}
-                                    configureRules={(validator, cols) =>
-                                        RuleConfigurator.configureGuardRailFlangeGrooveRules(
-                                            validator,
-                                            cols,
-                                        )
-                                    }
+                                    configureRules={RuleConfigurator.configureGuardRailFlangeGrooveRules}
                                 />
                             </Space>
                         </Col>
