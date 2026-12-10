@@ -1,0 +1,17 @@
+{
+  "identifier": "tm003-ble",
+  "description": "Bluetooth connection to the TM003 gauge",
+  "windows": ["main"],
+  "platforms": ["macOS", "android"],
+  "permissions": [
+    "blec:allow-check-permissions",
+    "blec:allow-get-adapter-state",
+    "blec:allow-scan",
+    "blec:allow-stop-scan",
+    "blec:allow-connect",
+    "blec:allow-disconnect",
+    "blec:allow-list-services",
+    "blec:allow-subscribe",
+    "blec:allow-send"
+  ]
+}

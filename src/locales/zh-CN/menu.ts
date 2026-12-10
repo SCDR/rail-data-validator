@@ -3,6 +3,7 @@ export default {
   'menu.more-blocks': '更多区块',
   'menu.home': '首页',
   'menu.admin': '管理页',
+  'menu.devices': '硬件设备',
   'menu.data': '数据',
   'menu.data.collector': '数据采集',
   'menu.data.validator': '辅助数据校验',

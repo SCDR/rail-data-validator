@@ -17,6 +17,15 @@ export default [
     component: './user/login',
     layout: false,
   },
+  ...(process.env.NODE_ENV === 'development'
+    ? [
+        {
+          path: '/dev/tm003',
+          component: './dev/Tm003',
+          layout: false,
+        },
+      ]
+    : []),
   {
     name: 'agreement',
     path: '/agreement',
@@ -46,6 +55,13 @@ export default [
     icon: 'crown',
     component: './Admin',
     access: 'canAdmin',
+  },
+  {
+    path: '/devices',
+    name: 'devices',
+    icon: 'usb',
+    component: './devices',
+    access: 'isLoggedIn',
   },
   {
     path: '/data',

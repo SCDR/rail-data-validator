@@ -38,6 +38,7 @@
     "@ant-design/icons": "^5.6.1",
     "@ant-design/pro-components": "^2.7.19",
     "@ant-design/v5-patch-for-react-19": "^1.0.3",
+    "@mnlphlp/plugin-blec": "0.20.0",
     "@tauri-apps/api": "^2.9.0",
     "@tauri-apps/plugin-sql": "^2.3.0",
     "@tauri-apps/plugin-upload": "~2.3.1",

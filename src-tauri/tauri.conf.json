@@ -39,6 +39,8 @@
       "agreement/rail-privacy-policy-v1.md",
       "agreement/rail-user-agreement-v1.md"
     ],
-    "android": {}
+    "android": {
+      "minSdkVersion": 26
+    }
   }
 }
