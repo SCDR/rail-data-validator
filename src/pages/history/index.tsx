@@ -23,6 +23,7 @@ import {
   setupDataCollectDB,
   insertOrUpdateByUid,
 } from '@/services/records/sqlite';
+import { getSnapshotDatasetId } from '@/services/records/snapshot';
 import { useModel } from '@umijs/max';
 import dayjs from 'dayjs';
 import { ReloadOutlined } from '@ant-design/icons';
@@ -130,9 +131,13 @@ export default function History() {
       }
       await setupDataCollectDB();
       const snapshot = collector.getSnapshot();
+      const existingReferences =
+        getSnapshotDatasetId(detail.payload) === snapshot.datasetId
+          ? detail.payload?.references
+          : undefined;
       const payload = {
         ...snapshot,
-        references: { ...detail.payload?.references, ...snapshot.references },
+        references: { ...existingReferences, ...snapshot.references },
       };
       // 保留原有元数据，并更新当前登录用户信息
       const metaWithUser = {

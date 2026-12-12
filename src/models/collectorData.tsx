@@ -1,6 +1,7 @@
 import {
   type ActualGaugeColumns,
   type DataCollectPayload,
+  type DataCollectReferences,
   getSnapshotDatasetId,
   type NumericData,
   type StepStatus,
@@ -21,6 +22,31 @@ export type {
 type MeasuredGaugeBaselines = Partial<
   Record<TrackType, Record<string, number>>
 >;
+
+function copyNonGaugeReferences(
+  references: DataCollectReferences = {},
+): DataCollectReferences {
+  const copy: DataCollectReferences = {};
+  for (const key of [
+    'straightHorizontal',
+    'curvedHorizontal',
+    'offset',
+    'straightGuard',
+    'curvedGuard',
+    'other',
+  ] as const) {
+    if (references[key]) copy[key] = { ...references[key] };
+  }
+  for (const key of ['straightReduced', 'curvedReduced'] as const) {
+    const values = references[key];
+    if (values) {
+      copy[key] = Object.fromEntries(
+        Object.entries(values).map(([name, value]) => [name, { ...value }]),
+      );
+    }
+  }
+  return copy;
+}
 
 function copyMeasurements(values: NumericData) {
   // Empty form fields were omitted by the legacy JSON getters.
@@ -49,6 +75,7 @@ export default () => {
   let curvedGuardRailFlangeGroove: NumericData = {};
   let otherData: StringData = {};
   let gaugeDatasetId = defaultDataSetId();
+  let restoredReferences: DataCollectReferences = {};
   const measuredGaugeBaselines: Record<string, MeasuredGaugeBaselines> = {};
 
   function getGaugeDatasetId() {
@@ -56,7 +83,10 @@ export default () => {
   }
 
   function setGaugeDatasetId(id: string) {
-    if (getDataSet(id)) gaugeDatasetId = id;
+    if (id !== gaugeDatasetId && getDataSet(id)) {
+      gaugeDatasetId = id;
+      restoredReferences = {};
+    }
   }
 
   function getMeasuredGaugeBaseline(
@@ -221,7 +251,10 @@ export default () => {
         curved: [...actualGaugeColumns.curved],
       },
       datasetId: gaugeDatasetId,
-      references: getGaugeReferenceSnapshot(),
+      references: {
+        ...copyNonGaugeReferences(restoredReferences),
+        ...getGaugeReferenceSnapshot(),
+      },
     } satisfies DataCollectPayload;
   }
 
@@ -230,6 +263,7 @@ export default () => {
     recordUid?: string,
   ) {
     restoreGaugeReferences(getSnapshotDatasetId(snapshot), snapshot.references);
+    restoredReferences = copyNonGaugeReferences(snapshot.references);
     setStraightGauge({ ...snapshot.straightGauge }, [
       ...(snapshot.actualGaugeColumns?.straight ?? []),
     ]);

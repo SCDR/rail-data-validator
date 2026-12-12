@@ -1,6 +1,10 @@
 import createCollector from './collectorData';
 import getColumnTypes from './columnTypes';
-import { defaultDataSetId, getGaugeBaselineMm } from './fixedColumnData';
+import {
+  defaultDataSetId,
+  getGaugeBaselineMm,
+  listDataSets,
+} from './fixedColumnData';
 
 const gaugeColumn = getColumnTypes().getStraightGaugeColumnTypes()[0].name;
 const datasetId = defaultDataSetId();
@@ -59,4 +63,46 @@ test('restores older records without references, actual gauge fields, step statu
     getGaugeBaselineMm(datasetId, gaugeColumn, 'straight'),
   );
   expect(collector.getUid()).toBe('');
+});
+
+test('keeps non-gauge references through a snapshot round trip without sharing nested values', () => {
+  const collector = createCollector();
+  const original = collector.getSnapshot();
+  const snapshot = {
+    ...original,
+    references: {
+      ...original.references,
+      straightHorizontal: { horizontal: -2 },
+      straightReduced: { reduced: { distanceLength: 250, plan: '方案一' } },
+    },
+  };
+
+  collector.restoreSnapshot(snapshot);
+  const restored = collector.getSnapshot();
+  expect(restored).toStrictEqual(snapshot);
+
+  snapshot.references.straightReduced.reduced.plan = 'changed input';
+  if (restored.references.straightReduced) {
+    restored.references.straightReduced.reduced.plan = 'changed output';
+  }
+  expect(collector.getSnapshot().references.straightReduced?.reduced.plan).toBe(
+    '方案一',
+  );
+
+  collector.restoreSnapshot(original);
+  expect(collector.getSnapshot().references).toStrictEqual(original.references);
+});
+
+test('does not reuse historical references after changing the dataset', () => {
+  const collector = createCollector();
+  collector.restoreSnapshot({
+    datasetId,
+    references: { offset: { offset: 20 } },
+  });
+  const [otherDataset] = listDataSets().filter(
+    (dataset) => dataset.id !== datasetId,
+  );
+
+  collector.setGaugeDatasetId(otherDataset.id);
+  expect(collector.getSnapshot().references.offset).toBeUndefined();
 });

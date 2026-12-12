@@ -954,7 +954,19 @@ const DataValidatorPage: React.FC = () => {
                     other: otherRef,
                 };
             })();
-            const payload = { ...getSnapshot(), references, datasetId };
+            const snapshot = getSnapshot();
+            const savedReferences =
+                snapshot.datasetId === datasetId ? snapshot.references : undefined;
+            const payload = {
+                ...snapshot,
+                datasetId,
+                references: {
+                    ...references,
+                    ...savedReferences,
+                    straightGauge: references.straightGauge,
+                    curvedGauge: references.curvedGauge,
+                },
+            };
 
             const uidInput = (values as any)?.uid?.trim();
             let uid = uidInput;
