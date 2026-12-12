@@ -1,4 +1,5 @@
-import type { DataCollectPayload, DataCollectRecordMeta } from './dbHandler';
+type DataCollectPayload = import('./dbHandler').DataCollectPayload;
+type DataCollectRecordMeta = import('./dbHandler').DataCollectRecordMeta;
 import {
   setupDataCollectDB,
   createDataCollectRecord,
@@ -21,17 +22,21 @@ import {
 
 // Mock DbUtils to avoid real Tauri plugin dependency and provide in-memory storage
 jest.mock('../../utils/DbUtils', () => {
-  type RecordRow = {
+  type MockRecordRow = {
     id: number;
     created_at: number;
     payload: string;
     metadata: string | null;
   };
   const state = {
-    records: [] as RecordRow[],
+    records: [] as MockRecordRow[],
     kv: new Map<string, { value: string; updated_at: number }>(),
     lastInsertId: 0,
     ensureTableCalls: [] as string[],
+    hasUid: false,
+    migrations: 0,
+    indexAttempts: 0,
+    failIndexOnce: true,
   };
 
   const fakeDb = {
@@ -40,6 +45,19 @@ jest.mock('../../utils/DbUtils', () => {
       return { rowsAffected: 0 };
     },
     execute: async (sql: string, params: any[]) => {
+      if (sql.startsWith('ALTER TABLE data_collect_records')) {
+        state.hasUid = true;
+        state.migrations++;
+        return { rowsAffected: 0 };
+      }
+      if (sql.startsWith('CREATE UNIQUE INDEX')) {
+        state.indexAttempts++;
+        if (state.failIndexOnce) {
+          state.failIndexOnce = false;
+          throw new Error('temporary index error');
+        }
+        return { rowsAffected: 0 };
+      }
       if (sql.startsWith('INSERT INTO data_collect_records')) {
         state.lastInsertId += 1;
         const [created_at, payload, metadata] = params as [
@@ -69,9 +87,12 @@ jest.mock('../../utils/DbUtils', () => {
       return { rowsAffected: 0 };
     },
     select: async (sql: string, params: any[]) => {
+      if (sql.startsWith('PRAGMA table_info')) {
+        return state.hasUid ? [{ name: 'id' }, { name: 'uid' }] : [{ name: 'id' }];
+      }
       if (
         sql.startsWith(
-          'SELECT id, created_at, metadata FROM data_collect_records',
+          'SELECT id, uid, created_at, metadata FROM data_collect_records',
         )
       ) {
         const [limit, offset] = params as [number, number];
@@ -91,7 +112,7 @@ jest.mock('../../utils/DbUtils', () => {
       }
       if (
         sql.startsWith(
-          'SELECT id, created_at, payload, metadata FROM data_collect_records WHERE id = $1',
+          'SELECT id, uid, created_at, payload, metadata FROM data_collect_records WHERE id = $1',
         )
       ) {
         const [id] = params as [number];
@@ -148,6 +169,20 @@ const sampleMeta: DataCollectRecordMeta = {
   switchId: 'DEV-001',
   note: '单元测试',
 };
+
+test('shares setup, retries failures, and only migrates the legacy schema once', async () => {
+  const state = jest.requireMock('../../utils/DbUtils').__mockDbState;
+  const first = setupDataCollectDB();
+  expect(setupDataCollectDB()).toBe(first);
+  await expect(first).rejects.toThrow('temporary index error');
+  const retry = setupDataCollectDB();
+  expect(setupDataCollectDB()).toBe(retry);
+  await retry;
+  await setupDataCollectDB();
+  expect(state.migrations).toBe(1);
+  expect(state.indexAttempts).toBe(2);
+  expect(state.ensureTableCalls).toHaveLength(4);
+});
 
 describe('dataCollect record persistence', () => {
   beforeEach(async () => {

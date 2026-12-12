@@ -64,22 +64,35 @@ CREATE TABLE IF NOT EXISTS data_collect_records (
   metadata TEXT
 )`;
 
-// 初始化数据库与表（幂等）
-export async function setupDataCollectDB() {
+let dataCollectDBSetup: Promise<void> | undefined;
+
+// Share in-flight initialization and keep its result for this app session.
+export function setupDataCollectDB(): Promise<void> {
+  dataCollectDBSetup ??= initializeDataCollectDB().catch((error) => {
+    dataCollectDBSetup = undefined;
+    throw error;
+  });
+  return dataCollectDBSetup;
+}
+
+async function initializeDataCollectDB() {
   const db = await DbUtils.getInstance();
   await db.ensureTable(KV_TABLE_SQL);
   await db.ensureTable(RECORDS_TABLE_SQL);
-  // Migrate: add uid column if not exists
-  try {
-    await db.execute(
-      'ALTER TABLE data_collect_records ADD COLUMN uid TEXT',
-      [],
-    );
-  } catch (_e) {
-    // Ignore if column already exists
-    console.info('[dbHandler] uid column migration skipped or already exists');
+  const columns = await db.select<{ name: string }>(
+    'PRAGMA table_info(data_collect_records)',
+  );
+  if (!columns.some(({ name }) => name === 'uid')) {
+    try {
+      await db.execute('ALTER TABLE data_collect_records ADD COLUMN uid TEXT', []);
+    } catch (error) {
+      // Another app window can have migrated the same database meanwhile.
+      const migrated = await db.select<{ name: string }>(
+        'PRAGMA table_info(data_collect_records)',
+      );
+      if (!migrated.some(({ name }) => name === 'uid')) throw error;
+    }
   }
-  // Index for faster UID queries and to enforce uniqueness
   await db.execute(
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_data_collect_records_uid ON data_collect_records(uid)',
     [],
