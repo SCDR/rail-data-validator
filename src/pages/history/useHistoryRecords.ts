@@ -3,7 +3,7 @@ import {
   countDataCollectRecords,
   listDataCollectRecords,
   setupDataCollectDB,
-} from '../dataCollect/dbHandler';
+} from '@/services/records/sqlite';
 
 export function useHistoryRecords(onError: (error: unknown) => void) {
   const [limit, setLimit] = useState(20);

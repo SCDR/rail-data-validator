@@ -26,8 +26,9 @@ import {
   getDataCollectRecordById,
   getDataCollectRecordByUid,
   type DataCollectRecordMeta,
-} from '@/pages/dataCollect/dbHandler';
+} from '@/services/records/sqlite';
 
+import { getSnapshotDatasetId, type DataCollectReferences } from '@/services/records/snapshot';
 import { DataOverviewPlain } from '@/pages/dataValidator/dataValidator';
 import { DataValidator } from '@/components/Validation/validator';
 import { RuleConfigurator } from '@/components/Validation/ruleConfig';
@@ -92,9 +93,7 @@ const OutputPage: React.FC = () => {
         const recs = await listDataCollectRecords(1, 0);
         if (recs && recs.length > 0) {
           const full = await getDataCollectRecordById(recs[0].id);
-          const ds =
-            (full as any)?.payload?.references?.datasetId ||
-            (full as any)?.payload?.datasetId;
+          const ds = getSnapshotDatasetId(full?.payload);
           if (typeof ds === 'string') setDatasetIdForPreview(ds);
         }
       } catch {}
@@ -103,18 +102,9 @@ const OutputPage: React.FC = () => {
 
   // 读取采集到的数据
   const {
-    getStraightGauge,
     getActualGaugeColumns,
     getGaugeDatasetId,
-    getStraightHorizontal,
-    getCurvedGauge,
-    getCurvedHorizontal,
-    getOffsetData,
-    getStraightReducedValue,
-    getCurvedReducedValue,
-    getStraightGuardRailFlangeGroove,
-    getCurvedGuardRailFlangeGroove,
-    getOtherData,
+    getSnapshot,
     getUid,
   } = useModel('collectorData');
 
@@ -144,24 +134,18 @@ const OutputPage: React.FC = () => {
   const curvedGuardColumns = getCurvedGuardRailFlangeGrooveColumnTypes();
   const otherColumns = getOtherColumnTypes();
 
-  const safeParse = (s: string | undefined) => {
-    try {
-      return s ? JSON.parse(s) : {};
-    } catch {
-      return {};
-    }
-  };
-
-  const sgValues = safeParse(getStraightGauge());
-  const shValues = safeParse(getStraightHorizontal());
-  const cgValues = safeParse(getCurvedGauge());
-  const chValues = safeParse(getCurvedHorizontal());
-  const offsetValues = safeParse(getOffsetData());
-  const straightReducedValues = safeParse(getStraightReducedValue());
-  const curvedReducedValues = safeParse(getCurvedReducedValue());
-  const straightGuardValues = safeParse(getStraightGuardRailFlangeGroove());
-  const curvedGuardValues = safeParse(getCurvedGuardRailFlangeGroove());
-  const otherValues = safeParse(getOtherData());
+  const {
+    straightGauge: sgValues,
+    straightHorizontal: shValues,
+    curvedGauge: cgValues,
+    curvedHorizontal: chValues,
+    offset: offsetValues,
+    straightReduced: straightReducedValues,
+    curvedReduced: curvedReducedValues,
+    straightGuard: straightGuardValues,
+    curvedGuard: curvedGuardValues,
+    other: otherValues,
+  } = getSnapshot();
 
   const isCompleteBy = (
     values: Record<string, any>,
@@ -259,17 +243,13 @@ const OutputPage: React.FC = () => {
       const uid = getUid?.();
       if (uid && uid.trim() !== '') {
         const full = await getDataCollectRecordByUid(uid);
-        const ds =
-          (full as any)?.payload?.references?.datasetId ||
-          (full as any)?.payload?.datasetId;
+        const ds = getSnapshotDatasetId(full?.payload);
         if (typeof ds === 'string') setDatasetIdForPreview(ds);
       } else {
         const recs = await listDataCollectRecords(1, 0);
         if (recs && recs.length > 0) {
           const full = await getDataCollectRecordById(recs[0].id);
-          const ds =
-            (full as any)?.payload?.references?.datasetId ||
-            (full as any)?.payload?.datasetId;
+          const ds = getSnapshotDatasetId(full?.payload);
           if (typeof ds === 'string') setDatasetIdForPreview(ds);
         }
       }
@@ -288,7 +268,7 @@ const OutputPage: React.FC = () => {
       let latestMeta: DataCollectRecordMeta | undefined;
       let latestUid: string | undefined;
       let latestCreatedAt: number | undefined;
-      let latestRefs: Parameters<typeof attachReferencesToSections>[1];
+      let latestRefs: DataCollectReferences | undefined;
       try {
         await setupDataCollectDB();
         const uid = getUid?.();
@@ -297,7 +277,7 @@ const OutputPage: React.FC = () => {
           latestMeta = full?.metadata;
           latestUid = full?.uid;
           latestCreatedAt = full?.created_at;
-          if (isReport) latestRefs = (full as any)?.payload?.references;
+          if (isReport) latestRefs = full?.payload?.references;
         } else {
           const [summary] = await listDataCollectRecords(1, 0);
           if (summary) {
@@ -306,7 +286,7 @@ const OutputPage: React.FC = () => {
             latestCreatedAt = summary.created_at;
             if (isReport) {
               const full = await getDataCollectRecordById(summary.id);
-              latestRefs = (full as any)?.payload?.references;
+              latestRefs = full?.payload?.references;
             }
           }
         }
@@ -438,9 +418,9 @@ const OutputPage: React.FC = () => {
         await setupDataCollectDB();
         if (uid && uid.trim() !== '') {
           const full = await getDataCollectRecordByUid(uid);
-          latestMeta = (full as any)?.metadata;
-          latestUid = (full as any)?.uid;
-          latestCreatedAt = (full as any)?.created_at;
+          latestMeta = full?.metadata;
+          latestUid = full?.uid;
+          latestCreatedAt = full?.created_at;
         } else {
           const recs = await listDataCollectRecords(1, 0);
           if (recs && recs.length > 0) {
@@ -610,7 +590,7 @@ const OutputPage: React.FC = () => {
   // 将参考值附加到 Sections
   const attachReferencesToSections = (
     sections: SectionSpec[],
-    refs?: any,
+    refs?: DataCollectReferences,
   ): SectionSpec[] => {
     if (!refs || typeof refs !== 'object') return sections;
     return sections.map((s) => {
@@ -678,15 +658,15 @@ const OutputPage: React.FC = () => {
       let latestMeta: DataCollectRecordMeta | undefined;
       let latestUid: string | undefined;
       let latestCreatedAt: number | undefined;
-      let latestRefs: any | undefined;
+      let latestRefs: DataCollectReferences | undefined;
       try {
         await setupDataCollectDB();
         if (uid && uid.trim() !== '') {
           const full = await getDataCollectRecordByUid(uid);
-          latestMeta = (full as any)?.metadata;
-          latestUid = (full as any)?.uid;
-          latestCreatedAt = (full as any)?.created_at;
-          latestRefs = (full as any)?.payload?.references;
+          latestMeta = full?.metadata;
+          latestUid = full?.uid;
+          latestCreatedAt = full?.created_at;
+          latestRefs = full?.payload?.references;
         } else {
           const recs = await listDataCollectRecords(1, 0);
           if (recs && recs.length > 0) {
@@ -694,7 +674,7 @@ const OutputPage: React.FC = () => {
             latestUid = recs[0].uid;
             latestCreatedAt = recs[0].created_at;
             const full = await getDataCollectRecordById(recs[0].id);
-            latestRefs = (full as any)?.payload?.references;
+            latestRefs = full?.payload?.references;
           }
         }
       } catch {}
@@ -834,9 +814,9 @@ const OutputPage: React.FC = () => {
                 const uid = getUid?.();
                 if (uid && uid.trim() !== '') {
                   const full = await getDataCollectRecordByUid(uid);
-                  const latestMeta = (full as any)?.metadata;
-                  const latestUid = (full as any)?.uid;
-                  const latestCreatedAt = (full as any)?.created_at;
+                  const latestMeta = full?.metadata;
+                  const latestUid = full?.uid;
+                  const latestCreatedAt = full?.created_at;
                   const recordUser = ((latestMeta as any)?.user || {}) as {
                     name?: string;
                     userid?: string;

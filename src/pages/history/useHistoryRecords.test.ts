@@ -2,10 +2,10 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import {
   countDataCollectRecords,
   listDataCollectRecords,
-} from '../dataCollect/dbHandler';
+} from '@/services/records/sqlite';
 import { useHistoryRecords } from './useHistoryRecords';
 
-jest.mock('../dataCollect/dbHandler', () => ({
+jest.mock('@/services/records/sqlite', () => ({
   setupDataCollectDB: jest.fn(async () => {}),
   countDataCollectRecords: jest.fn(async () => 41),
   listDataCollectRecords: jest.fn(async (_, offset) => [

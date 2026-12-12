@@ -213,158 +213,50 @@ const DataCollectorPage: React.FC = () => {
     setStraightHorizontal,
     setCurvedGauge,
     setCurvedHorizontal,
-    getStraightGauge,
-    getStraightHorizontal,
-    getCurvedGauge,
-    getCurvedHorizontal,
-    // new getters/setters
     setOffsetData,
-    getOffsetData,
     setStraightReducedValue,
-    getStraightReducedValue,
     setCurvedReducedValue,
-    getCurvedReducedValue,
     setStraightGuardRailFlangeGroove,
-    getStraightGuardRailFlangeGroove,
     setCurvedGuardRailFlangeGroove,
-    getCurvedGuardRailFlangeGroove,
     setOtherData,
-    getOtherData,
     setStepStatus: setPersistedStepStatus,
-    getActualGaugeColumns,
+    getSnapshot,
   } = useModel('collectorData');
 
   // 从 model 载入已保存数据
   useEffect(() => {
     try {
-      const actualGaugeColumns = getActualGaugeColumns();
-      const sg = getStraightGauge();
-      const sh = getStraightHorizontal();
-      const cg = getCurvedGauge();
-      const ch = getCurvedHorizontal();
-      const od = getOffsetData();
-      const sRed = getStraightReducedValue();
-      const cRed = getCurvedReducedValue();
-      const sGuard = getStraightGuardRailFlangeGroove();
-      const cGuard = getCurvedGuardRailFlangeGroove();
-      const other = getOtherData();
+      const snapshot = getSnapshot();
+      const sanitizeText = (values: typeof snapshot.straightGauge) =>
+        Object.fromEntries(
+          Object.entries(values).map(([key, value]) => [key, sanitizeValue(value)]),
+        );
+      const sanitizeMeasurements = (values: typeof snapshot.offset) =>
+        Object.fromEntries(
+          Object.entries(values).map(([key, value]) => [
+            key,
+            typeof value === 'string' ? sanitizeValue(value) : value,
+          ]),
+        );
 
-      if (sg) {
-        const parsed = JSON.parse(sg) as Record<string, string>;
-        setStraightRailFormData((prev) => ({
-          ...prev,
-          actualGaugeColumns: actualGaugeColumns.straight,
-          gauge: Object.fromEntries(
-            Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-          ),
-        }));
-      }
-      if (sh) {
-        const parsed = JSON.parse(sh) as Record<string, string>;
-        setStraightRailFormData((prev) => ({
-          ...prev,
-          horizontal: Object.fromEntries(
-            Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-          ),
-        }));
-      }
-      if (cg) {
-        const parsed = JSON.parse(cg) as Record<string, string>;
-        setCurvedRailFormData((prev) => ({
-          ...prev,
-          actualGaugeColumns: actualGaugeColumns.curved,
-          gauge: Object.fromEntries(
-            Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-          ),
-        }));
-      }
-      if (ch) {
-        const parsed = JSON.parse(ch) as Record<string, string>;
-        setCurvedRailFormData((prev) => ({
-          ...prev,
-          horizontal: Object.fromEntries(
-            Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-          ),
-        }));
-      }
-      if (od) {
-        const parsed = JSON.parse(od) as Record<
-          string,
-          string | number | undefined
-        >;
-        setOffsetFormData(
-          Object.fromEntries(
-            Object.entries(parsed).map(([k, v]) => [
-              k,
-              typeof v === 'string' ? sanitizeValue(v) : v,
-            ]),
-          ),
-        );
-      }
-      if (sRed) {
-        const parsed = JSON.parse(sRed) as Record<
-          string,
-          string | number | undefined
-        >;
-        setStraightReducedFormData(
-          Object.fromEntries(
-            Object.entries(parsed).map(([k, v]) => [
-              k,
-              typeof v === 'string' ? sanitizeValue(v) : v,
-            ]),
-          ),
-        );
-      }
-      if (cRed) {
-        const parsed = JSON.parse(cRed) as Record<
-          string,
-          string | number | undefined
-        >;
-        setCurvedReducedFormData(
-          Object.fromEntries(
-            Object.entries(parsed).map(([k, v]) => [
-              k,
-              typeof v === 'string' ? sanitizeValue(v) : v,
-            ]),
-          ),
-        );
-      }
-      if (sGuard) {
-        const parsed = JSON.parse(sGuard) as Record<
-          string,
-          string | number | undefined
-        >;
-        setStraightGuardFormData(
-          Object.fromEntries(
-            Object.entries(parsed).map(([k, v]) => [
-              k,
-              typeof v === 'string' ? sanitizeValue(v) : v,
-            ]),
-          ),
-        );
-      }
-      if (cGuard) {
-        const parsed = JSON.parse(cGuard) as Record<
-          string,
-          string | number | undefined
-        >;
-        setCurvedGuardFormData(
-          Object.fromEntries(
-            Object.entries(parsed).map(([k, v]) => [
-              k,
-              typeof v === 'string' ? sanitizeValue(v) : v,
-            ]),
-          ),
-        );
-      }
-      if (other) {
-        const parsed = JSON.parse(other) as Record<string, string>;
-        setOtherFormData(
-          Object.fromEntries(
-            Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-          ),
-        );
-      }
+      setStraightRailFormData((prev) => ({
+        ...prev,
+        actualGaugeColumns: snapshot.actualGaugeColumns.straight,
+        gauge: sanitizeText(snapshot.straightGauge),
+        horizontal: sanitizeText(snapshot.straightHorizontal),
+      }));
+      setCurvedRailFormData((prev) => ({
+        ...prev,
+        actualGaugeColumns: snapshot.actualGaugeColumns.curved,
+        gauge: sanitizeText(snapshot.curvedGauge),
+        horizontal: sanitizeText(snapshot.curvedHorizontal),
+      }));
+      setOffsetFormData(sanitizeMeasurements(snapshot.offset));
+      setStraightReducedFormData(sanitizeMeasurements(snapshot.straightReduced));
+      setCurvedReducedFormData(sanitizeMeasurements(snapshot.curvedReduced));
+      setStraightGuardFormData(sanitizeMeasurements(snapshot.straightGuard));
+      setCurvedGuardFormData(sanitizeMeasurements(snapshot.curvedGuard));
+      setOtherFormData(sanitizeText(snapshot.other));
     } catch (e) {
       message.error('会话数据加载失败');
       console.error(e);
