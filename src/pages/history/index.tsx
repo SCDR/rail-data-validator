@@ -19,7 +19,7 @@ import {
   getDataCollectRecordById,
   deleteDataCollectRecord,
   saveAllDataCollect,
-  type DataCollectRecordMeta,
+  type DataCollectRecord,
   setupDataCollectDB,
   insertOrUpdateByUid,
 } from '@/services/records/sqlite';
@@ -46,7 +46,7 @@ export default function History() {
     useHistoryRecords(reportHistoryError);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
-  const [detail, setDetail] = useState<any | null>(null);
+  const [detail, setDetail] = useState<DataCollectRecord | null>(null);
   const [detailDrawerOpen, setDetailDrawerOpen] = useState<boolean>(false);
   const [updating, setUpdating] = useState<boolean>(false);
   const collector = useModel('collectorData');
@@ -72,25 +72,7 @@ export default function History() {
         message.warning('暂无可加载的记录');
         return;
       }
-      const p = detail.payload || {};
-      collector.restoreGaugeReferences(p.references?.datasetId ?? p.datasetId, p.references);
-      collector.setStraightGauge(p.straightGauge || {}, p.actualGaugeColumns?.straight ?? []);
-      collector.setStraightHorizontal(p.straightHorizontal || {});
-      collector.setCurvedGauge(p.curvedGauge || {}, p.actualGaugeColumns?.curved ?? []);
-      collector.setCurvedHorizontal(p.curvedHorizontal || {});
-      collector.setOffsetData(p.offset || {});
-      collector.setStraightReducedValue(p.straightReduced || {});
-      collector.setCurvedReducedValue(p.curvedReduced || {});
-      collector.setStraightGuardRailFlangeGroove(p.straightGuard || {});
-      collector.setCurvedGuardRailFlangeGroove(p.curvedGuard || {});
-      collector.setOtherData(p.other || {});
-      if (Array.isArray(p.stepStatus)) {
-        collector.setStepStatus(p.stepStatus);
-      }
-      // 历史记录加载：直接设置模型UID以允许导出
-      if (detail?.uid) {
-        try { collector.setUid(detail.uid); } catch {}
-      }
+      collector.restoreSnapshot(detail.payload, detail.uid);
       message.success('已将记录加载到校验数据');
     } catch (err) {
       console.error(err);
@@ -117,22 +99,7 @@ export default function History() {
   const _saveSnapshot = async () => {
     try {
       await setupDataCollectDB();
-      const payload = {
-        straightGauge: JSON.parse(collector.getStraightGauge()),
-        straightHorizontal: JSON.parse(collector.getStraightHorizontal()),
-        curvedGauge: JSON.parse(collector.getCurvedGauge()),
-        curvedHorizontal: JSON.parse(collector.getCurvedHorizontal()),
-        offset: JSON.parse(collector.getOffsetData()),
-        straightReduced: JSON.parse(collector.getStraightReducedValue()),
-        curvedReduced: JSON.parse(collector.getCurvedReducedValue()),
-        straightGuard: JSON.parse(collector.getStraightGuardRailFlangeGroove()),
-        curvedGuard: JSON.parse(collector.getCurvedGuardRailFlangeGroove()),
-        other: JSON.parse(collector.getOtherData()),
-        stepStatus: JSON.parse(collector.getStepStatus()),
-        datasetId: collector.getGaugeDatasetId(),
-        actualGaugeColumns: collector.getActualGaugeColumns(),
-        references: collector.getGaugeReferenceSnapshot(),
-      };
+      const payload = collector.getSnapshot();
 
       // 合并登录用户信息到元数据，便于后续导出报表显示
       const metaWithUser = {
@@ -162,21 +129,10 @@ export default function History() {
         return;
       }
       await setupDataCollectDB();
+      const snapshot = collector.getSnapshot();
       const payload = {
-        straightGauge: JSON.parse(collector.getStraightGauge()),
-        straightHorizontal: JSON.parse(collector.getStraightHorizontal()),
-        curvedGauge: JSON.parse(collector.getCurvedGauge()),
-        curvedHorizontal: JSON.parse(collector.getCurvedHorizontal()),
-        offset: JSON.parse(collector.getOffsetData()),
-        straightReduced: JSON.parse(collector.getStraightReducedValue()),
-        curvedReduced: JSON.parse(collector.getCurvedReducedValue()),
-        straightGuard: JSON.parse(collector.getStraightGuardRailFlangeGroove()),
-        curvedGuard: JSON.parse(collector.getCurvedGuardRailFlangeGroove()),
-        other: JSON.parse(collector.getOtherData()),
-        stepStatus: JSON.parse(collector.getStepStatus()),
-        datasetId: collector.getGaugeDatasetId(),
-        actualGaugeColumns: collector.getActualGaugeColumns(),
-        references: { ...detail.payload?.references, ...collector.getGaugeReferenceSnapshot() },
+        ...snapshot,
+        references: { ...detail.payload?.references, ...snapshot.references },
       };
       // 保留原有元数据，并更新当前登录用户信息
       const metaWithUser = {

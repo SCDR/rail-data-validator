@@ -1,21 +1,35 @@
 import {
+  type ActualGaugeColumns,
+  type DataCollectPayload,
+  getSnapshotDatasetId,
+  type NumericData,
+  type StepStatus,
+  type StringData,
+  type TrackType,
+} from '@/services/records/snapshot';
+import {
   defaultDataSetId,
   getDataSet,
   getGaugeBaselineMm,
 } from './fixedColumnData';
 import getColumnTypes from './columnTypes';
 
-export type TrackType = 'straight' | 'curved';
-export type ActualGaugeColumns = Record<TrackType, string[]>;
+export type {
+  ActualGaugeColumns,
+  TrackType,
+} from '@/services/records/snapshot';
 type MeasuredGaugeBaselines = Partial<
   Record<TrackType, Record<string, number>>
 >;
 
-export default () => {
-  type NumericData = Record<string, string | number | undefined>;
-  type StringData = Record<string, string>;
-  type StepStatus = Array<'process' | 'wait' | 'finish' | 'error'>;
+function copyMeasurements(values: NumericData) {
+  // Empty form fields were omitted by the legacy JSON getters.
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== undefined),
+  );
+}
 
+export default () => {
   // Existing categories
   let straightGauge: NumericData = {};
   let straightHorizontal: NumericData = {};
@@ -189,6 +203,54 @@ export default () => {
     return uid ?? '';
   }
 
+  function getSnapshot() {
+    return {
+      straightGauge: copyMeasurements(straightGauge),
+      straightHorizontal: copyMeasurements(straightHorizontal),
+      curvedGauge: copyMeasurements(curvedGauge),
+      curvedHorizontal: copyMeasurements(curvedHorizontal),
+      offset: copyMeasurements(offsetData),
+      straightReduced: copyMeasurements(straightReducedValue),
+      curvedReduced: copyMeasurements(curvedReducedValue),
+      straightGuard: copyMeasurements(straightGuardRailFlangeGroove),
+      curvedGuard: copyMeasurements(curvedGuardRailFlangeGroove),
+      other: { ...otherData },
+      stepStatus: [...stepStatus],
+      actualGaugeColumns: {
+        straight: [...actualGaugeColumns.straight],
+        curved: [...actualGaugeColumns.curved],
+      },
+      datasetId: gaugeDatasetId,
+      references: getGaugeReferenceSnapshot(),
+    } satisfies DataCollectPayload;
+  }
+
+  function restoreSnapshot(
+    snapshot: Partial<DataCollectPayload>,
+    recordUid?: string,
+  ) {
+    restoreGaugeReferences(getSnapshotDatasetId(snapshot), snapshot.references);
+    setStraightGauge({ ...snapshot.straightGauge }, [
+      ...(snapshot.actualGaugeColumns?.straight ?? []),
+    ]);
+    setStraightHorizontal({ ...snapshot.straightHorizontal });
+    setCurvedGauge({ ...snapshot.curvedGauge }, [
+      ...(snapshot.actualGaugeColumns?.curved ?? []),
+    ]);
+    setCurvedHorizontal({ ...snapshot.curvedHorizontal });
+    setOffsetData({ ...snapshot.offset });
+    setStraightReducedValue({ ...snapshot.straightReduced });
+    setCurvedReducedValue({ ...snapshot.curvedReduced });
+    setStraightGuardRailFlangeGroove({ ...snapshot.straightGuard });
+    setCurvedGuardRailFlangeGroove({ ...snapshot.curvedGuard });
+    setOtherData({ ...snapshot.other });
+    if (Array.isArray(snapshot.stepStatus)) {
+      setStepStatus([...snapshot.stepStatus]);
+    }
+    // Set the UID after restoring measurements, since their setters clear it.
+    setUid(recordUid ?? null);
+  }
+
   // Getters (return JSON strings to match existing usage)
   function getStraightGauge() {
     return JSON.stringify(straightGauge);
@@ -227,6 +289,8 @@ export default () => {
   }
 
   return {
+    getSnapshot,
+    restoreSnapshot,
     getActualGaugeColumns,
     getGaugeDatasetId,
     setGaugeDatasetId,

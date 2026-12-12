@@ -1,26 +1,17 @@
 import { DbUtils } from '../../utils/DbUtils';
-import type { ActualGaugeColumns } from '@/models/collectorData';
+import type {
+  DataCollectPayload,
+  NumericData,
+  StepStatus,
+  StringData,
+} from './snapshot';
 
-// 与页面/模型保持一致的类型
-export type NumericData = Record<string, string | number | undefined>;
-export type StringData = Record<string, string>;
-export type StepStatus = Array<'process' | 'wait' | 'finish' | 'error'>;
-
-// 新增：一次性保存全量数据的结构类型（便于记录表保存）
-export type DataCollectPayload = {
-  straightGauge: NumericData;
-  straightHorizontal: NumericData;
-  curvedGauge: NumericData;
-  actualGaugeColumns?: ActualGaugeColumns;
-  curvedHorizontal: NumericData;
-  offset: NumericData;
-  straightReduced: NumericData;
-  curvedReduced: NumericData;
-  straightGuard: NumericData;
-  curvedGuard: NumericData;
-  other: StringData;
-  stepStatus: StepStatus;
-};
+export type {
+  DataCollectPayload,
+  NumericData,
+  StepStatus,
+  StringData,
+} from './snapshot';
 
 // 新增：记录的额外元信息（可扩展，页面可按需传入）
 export type DataCollectRecordMeta = {
@@ -30,6 +21,43 @@ export type DataCollectRecordMeta = {
   note?: string; // 备注
   [key: string]: unknown;
 };
+
+export type DataCollectRecord = {
+  id: number;
+  uid?: string;
+  created_at: number;
+  payload: DataCollectPayload;
+  metadata?: DataCollectRecordMeta;
+};
+
+type SnapshotRow = {
+  id: number;
+  uid: string | null;
+  created_at: number;
+  payload: string;
+  metadata: string | null;
+};
+
+function encodeSnapshot(
+  payload: DataCollectPayload,
+  metadata?: DataCollectRecordMeta,
+) {
+  return {
+    payloadJson: JSON.stringify(payload ?? {}),
+    metaJson: JSON.stringify(metadata ?? {}),
+  };
+}
+
+function decodeSnapshotRow(row: SnapshotRow | null): DataCollectRecord | null {
+  if (!row) return null;
+  return {
+    id: row.id,
+    uid: row.uid || undefined,
+    created_at: row.created_at,
+    payload: JSON.parse(row.payload) as DataCollectPayload,
+    metadata: row.metadata ? JSON.parse(row.metadata) : undefined,
+  };
+}
 
 // 统一的存储键（与数据采集页和验证页注释中的命名对齐）
 export const STORAGE_KEYS = {
@@ -84,7 +112,10 @@ async function initializeDataCollectDB() {
   );
   if (!columns.some(({ name }) => name === 'uid')) {
     try {
-      await db.execute('ALTER TABLE data_collect_records ADD COLUMN uid TEXT', []);
+      await db.execute(
+        'ALTER TABLE data_collect_records ADD COLUMN uid TEXT',
+        [],
+      );
     } catch (error) {
       // Another app window can have migrated the same database meanwhile.
       const migrated = await db.select<{ name: string }>(
@@ -197,8 +228,7 @@ export async function createDataCollectRecord(
 ): Promise<number> {
   const db = await DbUtils.getInstance();
   const now = Date.now();
-  const payloadJson = JSON.stringify(payload ?? {});
-  const metaJson = JSON.stringify(metadata ?? {});
+  const { payloadJson, metaJson } = encodeSnapshot(payload, metadata);
   await db.execute(
     'INSERT INTO data_collect_records (created_at, payload, metadata) VALUES ($1, $2, $3)',
     [now, payloadJson, metaJson],
@@ -241,32 +271,15 @@ export async function listDataCollectRecords(
 }
 
 // 新增：按 id 获取记录详情（包含 payload）
-export async function getDataCollectRecordById(id: number): Promise<{
-  id: number;
-  uid?: string;
-  created_at: number;
-  payload: DataCollectPayload;
-  metadata?: DataCollectRecordMeta;
-} | null> {
+export async function getDataCollectRecordById(
+  id: number,
+): Promise<DataCollectRecord | null> {
   const db = await DbUtils.getInstance();
-  const row = (await db.selectOne(
+  const row = await db.selectOne<SnapshotRow>(
     'SELECT id, uid, created_at, payload, metadata FROM data_collect_records WHERE id = $1 LIMIT 1',
     [id],
-  )) as {
-    id: number;
-    uid: string | null;
-    created_at: number;
-    payload: string;
-    metadata: string | null;
-  } | null;
-  if (!row) return null;
-  return {
-    id: row.id,
-    uid: row.uid || undefined,
-    created_at: row.created_at,
-    payload: JSON.parse(row.payload) as DataCollectPayload,
-    metadata: row.metadata ? JSON.parse(row.metadata) : undefined,
-  };
+  );
+  return decodeSnapshotRow(row);
 }
 
 // 新增：删除记录
@@ -286,8 +299,7 @@ export async function saveAllDataCollect(
     const now = Date.now();
 
     // 1) 写入记录快照（支持可选的 UID 去重/更新）
-    const payloadJson = JSON.stringify(payload ?? {});
-    const metaJson = JSON.stringify(metadata ?? {});
+    const { payloadJson, metaJson } = encodeSnapshot(payload, metadata);
 
     if (uid && /^[A-Za-z0-9_-]{8,64}$/.test(uid)) {
       const existing = await db.selectOne<{ id: number }>(
@@ -378,32 +390,15 @@ export function validateUid(uid: string): { valid: boolean; message?: string } {
   return { valid: true };
 }
 
-export async function getDataCollectRecordByUid(uid: string): Promise<{
-  id: number;
-  uid?: string;
-  created_at: number;
-  payload: DataCollectPayload;
-  metadata?: DataCollectRecordMeta;
-} | null> {
+export async function getDataCollectRecordByUid(
+  uid: string,
+): Promise<DataCollectRecord | null> {
   const db = await DbUtils.getInstance();
-  const row = (await db.selectOne(
+  const row = await db.selectOne<SnapshotRow>(
     'SELECT id, uid, created_at, payload, metadata FROM data_collect_records WHERE uid = $1 LIMIT 1',
     [uid],
-  )) as {
-    id: number;
-    uid: string | null;
-    created_at: number;
-    payload: string;
-    metadata: string | null;
-  } | null;
-  if (!row) return null;
-  return {
-    id: row.id,
-    uid: row.uid || undefined,
-    created_at: row.created_at,
-    payload: JSON.parse(row.payload) as DataCollectPayload,
-    metadata: row.metadata ? JSON.parse(row.metadata) : undefined,
-  };
+  );
+  return decodeSnapshotRow(row);
 }
 
 export async function insertOrUpdateByUid(
@@ -427,8 +422,7 @@ export async function insertOrUpdateByUid(
     };
   const db = await DbUtils.getInstance();
   const now = Date.now();
-  const payloadJson = JSON.stringify(payload ?? {});
-  const metaJson = JSON.stringify(metadata ?? {});
+  const { payloadJson, metaJson } = encodeSnapshot(payload, metadata);
   const existing = await db.selectOne<{ id: number }>(
     'SELECT id FROM data_collect_records WHERE uid = $1 LIMIT 1',
     [uid],

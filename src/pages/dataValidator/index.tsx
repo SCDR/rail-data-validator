@@ -31,7 +31,7 @@ import {
     CategoryDataValidator,
     DataOverviewCard,
 } from './dataValidator';
-import fixedColumnData from '@/models/fixedColumnData';
+import fixedColumnData, { type FixedValue } from '@/models/fixedColumnData';
 import { history } from '@umijs/max';
 import {
     setupDataCollectDB,
@@ -350,16 +350,6 @@ const DataValidatorPage: React.FC = () => {
     const otherBackupRef = useRef<Record<string, string> | null>(null);
 
     const {
-        getStraightGauge,
-        getStraightHorizontal,
-        getCurvedGauge,
-        getCurvedHorizontal,
-        getOffsetData,
-        getStraightReducedValue,
-        getCurvedReducedValue,
-        getStraightGuardRailFlangeGroove,
-        getCurvedGuardRailFlangeGroove,
-        getOtherData,
         setStraightGauge,
         setStraightHorizontal,
         setCurvedGauge,
@@ -371,7 +361,7 @@ const DataValidatorPage: React.FC = () => {
         setCurvedGuardRailFlangeGroove,
         setOtherData,
         setStepStatus: setPersistedStepStatus,
-        getStepStatus: getPersistedStepStatus,
+        getSnapshot,
         getGaugeDatasetId,
         getActualGaugeColumns,
         setGaugeDatasetId,
@@ -412,89 +402,28 @@ const DataValidatorPage: React.FC = () => {
     useEffect(() => {
         setStorageStatus('loading');
         try {
-            const sg = getStraightGauge();
-            const sh = getStraightHorizontal();
-            const cg = getCurvedGauge();
-            const ch = getCurvedHorizontal();
+            const snapshot = getSnapshot();
+            const sanitize = (values: typeof snapshot.straightGauge) =>
+                Object.fromEntries(
+                    Object.entries(values).map(([key, value]) => [key, sanitizeValue(value)]),
+                );
 
-            const od = getOffsetData();
-            const srd = getStraightReducedValue();
-            const crd = getCurvedReducedValue();
-            const sgr = getStraightGuardRailFlangeGroove();
-            const cgr = getCurvedGuardRailFlangeGroove();
-            const oth = getOtherData();
-
-            if (sg) {
-                const parsed = JSON.parse(sg) as Record<string, string>;
-                const sanitized = Object.fromEntries(
-                    Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-                );
-                setStraightRailFormData((prev) => ({ ...prev, gauge: sanitized }));
-            }
-            if (sh) {
-                const parsed = JSON.parse(sh) as Record<string, string>;
-                const sanitized = Object.fromEntries(
-                    Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-                );
-                setStraightRailFormData((prev) => ({ ...prev, horizontal: sanitized }));
-            }
-            if (cg) {
-                const parsed = JSON.parse(cg) as Record<string, string>;
-                const sanitized = Object.fromEntries(
-                    Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-                );
-                setCurvedRailFormData((prev) => ({ ...prev, gauge: sanitized }));
-            }
-            if (ch) {
-                const parsed = JSON.parse(ch) as Record<string, string>;
-                const sanitized = Object.fromEntries(
-                    Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-                );
-                setCurvedRailFormData((prev) => ({ ...prev, horizontal: sanitized }));
-            }
-
-            if (od) {
-                const parsed = JSON.parse(od) as Record<string, string>;
-                const sanitized = Object.fromEntries(
-                    Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-                );
-                setOffsetFormData(sanitized);
-            }
-            if (srd) {
-                const parsed = JSON.parse(srd) as Record<string, string>;
-                const sanitized = Object.fromEntries(
-                    Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-                );
-                setStraightReducedFormData(sanitized);
-            }
-            if (crd) {
-                const parsed = JSON.parse(crd) as Record<string, string>;
-                const sanitized = Object.fromEntries(
-                    Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-                );
-                setCurvedReducedFormData(sanitized);
-            }
-            if (sgr) {
-                const parsed = JSON.parse(sgr) as Record<string, string>;
-                const sanitized = Object.fromEntries(
-                    Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-                );
-                setStraightGuardFormData(sanitized);
-            }
-            if (cgr) {
-                const parsed = JSON.parse(cgr) as Record<string, string>;
-                const sanitized = Object.fromEntries(
-                    Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-                );
-                setCurvedGuardFormData(sanitized);
-            }
-            if (oth) {
-                const parsed = JSON.parse(oth) as Record<string, string>;
-                const sanitized = Object.fromEntries(
-                    Object.entries(parsed).map(([k, v]) => [k, sanitizeValue(v)]),
-                );
-                setOtherFormData(sanitized);
-            }
+            setStraightRailFormData((prev) => ({
+                ...prev,
+                gauge: sanitize(snapshot.straightGauge),
+                horizontal: sanitize(snapshot.straightHorizontal),
+            }));
+            setCurvedRailFormData((prev) => ({
+                ...prev,
+                gauge: sanitize(snapshot.curvedGauge),
+                horizontal: sanitize(snapshot.curvedHorizontal),
+            }));
+            setOffsetFormData(sanitize(snapshot.offset));
+            setStraightReducedFormData(sanitize(snapshot.straightReduced));
+            setCurvedReducedFormData(sanitize(snapshot.curvedReduced));
+            setStraightGuardFormData(sanitize(snapshot.straightGuard));
+            setCurvedGuardFormData(sanitize(snapshot.curvedGuard));
+            setOtherFormData(sanitize(snapshot.other));
 
             setStorageStatus('success');
             setStorageError(null);
@@ -605,17 +534,8 @@ const DataValidatorPage: React.FC = () => {
 
     const stepStatusTimerRef = useRef<number | undefined>(undefined);
     useEffect(() => {
-        try {
-            const sStatus = getPersistedStepStatus?.();
-            if (sStatus) {
-                const parsed = JSON.parse(sStatus) as Array<
-                    'process' | 'wait' | 'finish' | 'error'
-                >;
-                if (Array.isArray(parsed) && parsed.length === 7) {
-                    setStepStatus(parsed);
-                }
-            }
-        } catch (_e) { }
+        const savedStatus = getSnapshot().stepStatus;
+        if (savedStatus.length === 7) setStepStatus(savedStatus);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -950,9 +870,9 @@ const DataValidatorPage: React.FC = () => {
 
                 const collectMap = (
                     cols: Array<{ name?: string }>,
-                    picker: (n?: string) => unknown,
+                    picker: (n?: string) => FixedValue | undefined,
                 ) => {
-                    const out: Record<string, unknown> = {};
+                    const out: Record<string, FixedValue> = {};
                     cols.forEach((c) => {
                         const v = picker(c?.name);
                         if (v !== undefined && typeof c?.name === 'string' && c.name)
@@ -979,7 +899,7 @@ const DataValidatorPage: React.FC = () => {
 
                 const straightReducedRef: Record<
                     string,
-                    { distanceLength?: unknown; plan?: unknown }
+                    { distanceLength?: FixedValue; plan?: FixedValue }
                 > = {};
                 straightReducedColumnTypes.forEach((c) => {
                     const name = c?.name;
@@ -994,7 +914,7 @@ const DataValidatorPage: React.FC = () => {
                 });
                 const curvedReducedRef: Record<
                     string,
-                    { distanceLength?: unknown; plan?: unknown }
+                    { distanceLength?: FixedValue; plan?: FixedValue }
                 > = {};
                 curvedReducedColumnTypes.forEach((c) => {
                     const name = c?.name;
@@ -1034,28 +954,7 @@ const DataValidatorPage: React.FC = () => {
                     other: otherRef,
                 };
             })();
-            const payload = {
-                straightGauge: JSON.parse(getStraightGauge() || '{}'),
-                straightHorizontal: JSON.parse(getStraightHorizontal() || '{}'),
-                curvedGauge: JSON.parse(getCurvedGauge() || '{}'),
-                curvedHorizontal: JSON.parse(getCurvedHorizontal() || '{}'),
-                offset: JSON.parse(getOffsetData() || '{}'),
-                straightReduced: JSON.parse(getStraightReducedValue() || '{}'),
-                curvedReduced: JSON.parse(getCurvedReducedValue() || '{}'),
-                straightGuard: JSON.parse(getStraightGuardRailFlangeGroove() || '{}'),
-                curvedGuard: JSON.parse(getCurvedGuardRailFlangeGroove() || '{}'),
-                other: JSON.parse(getOtherData() || '{}'),
-                stepStatus: (() => {
-                    try {
-                        const s = getPersistedStepStatus?.();
-                        if (s) return JSON.parse(s);
-                    } catch { }
-                    return stepStatus;
-                })(),
-                references,
-                datasetId,
-                actualGaugeColumns: getActualGaugeColumns(),
-            };
+            const payload = { ...getSnapshot(), references, datasetId };
 
             const uidInput = (values as any)?.uid?.trim();
             let uid = uidInput;

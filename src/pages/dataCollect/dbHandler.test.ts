@@ -205,6 +205,22 @@ describe('dataCollect record persistence', () => {
     expect(detail?.created_at).toBeGreaterThan(0);
   });
 
+  test('preserves dataset, actual gauge fields and references in persisted snapshots', async () => {
+    const snapshot: DataCollectPayload = {
+      ...samplePayload,
+      datasetId: 'dataset-a',
+      actualGaugeColumns: { straight: ['a'], curved: [] },
+      references: {
+        datasetId: 'dataset-a',
+        straightGauge: { a: 1436 },
+        straightReduced: { f: { distanceLength: 250, plan: '方案一' } },
+      },
+    };
+    const id = await createDataCollectRecord(snapshot, sampleMeta);
+    const detail = await getDataCollectRecordById(id);
+    expect(detail?.payload).toStrictEqual(snapshot);
+  });
+
   test('listDataCollectRecords returns summary with parsed metadata', async () => {
     const id1 = await createDataCollectRecord(samplePayload, sampleMeta);
     const id2 = await createDataCollectRecord(samplePayload, {

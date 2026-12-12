@@ -41,6 +41,7 @@ import type {
 } from '@/components/Validation/types';
 import { DataValidator } from '@/components/Validation/validator';
 import fixedColumnData from '@/models/fixedColumnData';
+import type { NumericData } from '@/services/records/snapshot';
 
 // import { DataValidator } from './validator';
 // import { RuleConfigurator } from './ruleConfig';
@@ -1423,7 +1424,9 @@ export const DataOverviewCard: React.FC<DataOverviewCardProps> = ({
   );
 };
 
-export interface DataOverviewPlainProps extends DataOverviewCardProps {
+export interface DataOverviewPlainProps
+  extends Omit<DataOverviewCardProps, 'values'> {
+  values: NumericData;
   descriptionSize?: DescriptionsProps['size'];
   fontSize?: number | string;
   containerStyle?: React.CSSProperties;
