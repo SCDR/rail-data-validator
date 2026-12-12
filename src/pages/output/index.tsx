@@ -18,7 +18,8 @@ import {
 } from '@ant-design/icons';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import { save } from '@tauri-apps/plugin-dialog';
-import type { SectionSpec } from './excelHandler';
+import type { ExportMetadata, SectionSpec } from './excelHandler';
+import { createExcelPreviewCache, type ExcelPreviewKind } from './excelPreview';
 import {
   setupDataCollectDB,
   listDataCollectRecords,
@@ -48,6 +49,8 @@ const OutputPage: React.FC = () => {
   const [excelErrorsExporting, setExcelErrorsExporting] = useState(false);
   const [excelErrorsGenerating, setExcelErrorsGenerating] = useState(false);
   const [excelErrorsHtml, setExcelErrorsHtml] = useState<string>('');
+  const [getExcelPreview] = useState(() => createExcelPreviewCache());
+  const excelPreviewRequests = useRef({ report: 0, errors: 0 });
   const [datasetIdForPreview, setDatasetIdForPreview] = useState<string>('');
   const [pdfMeta, setPdfMeta] = useState<{
     latestMeta?: DataCollectRecordMeta;
@@ -273,88 +276,75 @@ const OutputPage: React.FC = () => {
     } catch {}
   };
 
-  // 生成 Excel 预览 HTML（抽屉打开时或点击按钮时复用）
-  const generateExcelPreview = async () => {
+  const generateExcelPreview = async (kind: ExcelPreviewKind) => {
+    const isReport = kind === 'report';
+    const request = ++excelPreviewRequests.current[kind];
+    const isCurrent = () => request === excelPreviewRequests.current[kind];
+    const setGenerating = isReport ? setExcelGenerating : setExcelErrorsGenerating;
+    const setHtml = isReport ? setExcelHtml : setExcelErrorsHtml;
     try {
-      setExcelGenerating(true);
+      setGenerating(true);
       let sections = buildSections();
-      // 收集元数据（登录用户 + 最近保存记录的元信息）
       let latestMeta: DataCollectRecordMeta | undefined;
       let latestUid: string | undefined;
       let latestCreatedAt: number | undefined;
-      let latestRefs: any | undefined;
+      let latestRefs: Parameters<typeof attachReferencesToSections>[1];
       try {
         await setupDataCollectDB();
         const uid = getUid?.();
         if (uid && uid.trim() !== '') {
           const full = await getDataCollectRecordByUid(uid);
-          latestMeta = (full as any)?.metadata;
-          latestUid = (full as any)?.uid;
-          latestCreatedAt = (full as any)?.created_at;
-          latestRefs = (full as any)?.payload?.references;
+          latestMeta = full?.metadata;
+          latestUid = full?.uid;
+          latestCreatedAt = full?.created_at;
+          if (isReport) latestRefs = (full as any)?.payload?.references;
         } else {
-          const recs = await listDataCollectRecords(1, 0);
-          if (recs && recs.length > 0) {
-            latestMeta = recs[0].metadata;
-            latestUid = recs[0].uid;
-            latestCreatedAt = recs[0].created_at;
-            const full = await getDataCollectRecordById(recs[0].id);
-            latestRefs = (full as any)?.payload?.references;
+          const [summary] = await listDataCollectRecords(1, 0);
+          if (summary) {
+            latestMeta = summary.metadata;
+            latestUid = summary.uid;
+            latestCreatedAt = summary.created_at;
+            if (isReport) {
+              const full = await getDataCollectRecordById(summary.id);
+              latestRefs = (full as any)?.payload?.references;
+            }
           }
         }
       } catch {}
-      sections = attachReferencesToSections(sections, latestRefs);
-
-      const recordUser = ((latestMeta as any)?.user || {}) as {
-        name?: string;
-        userid?: string;
-        group?: string;
-        title?: string;
-        access?: string;
-      };
-      const [{ buildExcelBuffer }, XLSX] = await Promise.all([
-        import('./excelHandler'),
-        import('xlsx'),
-      ]);
-      const buf = await buildExcelBuffer(
-        sections,
-        { creator: 'Data Validation', created: new Date() },
-        {
-          project: latestMeta?.project,
-          operator: latestMeta?.operator,
-          switchId: latestMeta?.switchId,
-          note: latestMeta?.note,
-          uid: latestUid,
-          createdAt: latestCreatedAt,
-          exportAt: Date.now(),
-          recordUser,
-          exportUser: {
-            name: currentUser?.name,
-            userid: currentUser?.userid,
-            group: currentUser?.group,
-            title: currentUser?.title,
-            access: currentUser?.access,
-          },
+      if (!isCurrent()) return;
+      if (isReport) sections = attachReferencesToSections(sections, latestRefs);
+      const html = await getExcelPreview(kind, sections, {
+        project: latestMeta?.project,
+        operator: latestMeta?.operator,
+        switchId: latestMeta?.switchId,
+        note: latestMeta?.note,
+        uid: latestUid,
+        createdAt: latestCreatedAt,
+        recordUser: (latestMeta?.user ?? {}) as ExportMetadata['recordUser'],
+        exportUser: {
+          name: currentUser?.name,
+          userid: currentUser?.userid,
+          group: currentUser?.group,
+          title: currentUser?.title,
+          access: currentUser?.access,
         },
-      );
-      const wb = XLSX.read(buf, { type: 'array' });
-      const sheetName = wb.SheetNames[0];
-      const sheet = wb.Sheets[sheetName];
-      const html = XLSX.utils.sheet_to_html(sheet, {
-        id: 'excel-preview-table',
       });
-      setExcelHtml(html);
-    } catch (e: any) {
-      console.error(e);
+      if (isCurrent()) setHtml(html);
+    } catch (error) {
+      if (!isCurrent()) return;
+      setHtml('');
+      console.error(error);
       message.error(
-        e?.message ||
-          intl.formatMessage({
-            id: 'pages.output.preview.excel.fail',
-            defaultMessage: '生成 Excel 预览失败',
-          }),
+        (error instanceof Error && error.message) ||
+          (isReport
+            ? intl.formatMessage({
+                id: 'pages.output.preview.excel.fail',
+                defaultMessage: '生成 Excel 预览失败',
+              })
+            : '生成错误统计预览失败'),
       );
     } finally {
-      setExcelGenerating(false);
+      if (isCurrent()) setGenerating(false);
     }
   };
 
@@ -429,79 +419,6 @@ const OutputPage: React.FC = () => {
       );
     } finally {
       setExporting(false);
-    }
-  };
-
-  const generateExcelErrorsPreview = async () => {
-    try {
-      setExcelErrorsGenerating(true);
-      let sections = buildSections();
-      // 收集元数据（登录用户 + 最近保存记录的元信息）
-      let latestMeta: DataCollectRecordMeta | undefined;
-      let latestUid: string | undefined;
-      let latestCreatedAt: number | undefined;
-      try {
-        await setupDataCollectDB();
-        const uid = getUid?.();
-        if (uid && uid.trim() !== '') {
-          const full = await getDataCollectRecordByUid(uid);
-          latestMeta = (full as any)?.metadata;
-          latestUid = (full as any)?.uid;
-          latestCreatedAt = (full as any)?.created_at;
-        } else {
-          const recs = await listDataCollectRecords(1, 0);
-          if (recs && recs.length > 0) {
-            latestMeta = recs[0].metadata;
-            latestUid = recs[0].uid;
-            latestCreatedAt = recs[0].created_at;
-          }
-        }
-      } catch {}
-
-      const recordUser = ((latestMeta as any)?.user || {}) as {
-        name?: string;
-        userid?: string;
-        group?: string;
-        title?: string;
-        access?: string;
-      };
-      const [{ buildErrorStatsExcelBuffer }, XLSX] = await Promise.all([
-        import('./excelHandler'),
-        import('xlsx'),
-      ]);
-      const buf = await buildErrorStatsExcelBuffer(
-        sections,
-        { creator: 'Data Validation', created: new Date() },
-        {
-          project: latestMeta?.project,
-          operator: latestMeta?.operator,
-          switchId: latestMeta?.switchId,
-          note: latestMeta?.note,
-          uid: latestUid,
-          createdAt: latestCreatedAt,
-          exportAt: Date.now(),
-          recordUser,
-          exportUser: {
-            name: currentUser?.name,
-            userid: currentUser?.userid,
-            group: currentUser?.group,
-            title: currentUser?.title,
-            access: currentUser?.access,
-          },
-        },
-      );
-      const wb = XLSX.read(buf, { type: 'array' });
-      const sheetName = wb.SheetNames[0];
-      const sheet = wb.Sheets[sheetName];
-      const html = XLSX.utils.sheet_to_html(sheet, {
-        id: 'excel-errors-preview-table',
-      });
-      setExcelErrorsHtml(html);
-    } catch (e: any) {
-      console.error(e);
-      message.error(e?.message || '生成错误统计预览失败');
-    } finally {
-      setExcelErrorsGenerating(false);
     }
   };
 
@@ -1303,7 +1220,7 @@ const OutputPage: React.FC = () => {
         width={720}
         destroyOnHidden
         afterOpenChange={(o) => {
-          if (o) void generateExcelErrorsPreview();
+          if (o) void generateExcelPreview('errors');
         }}
         extra={
           <Space>
@@ -1361,7 +1278,7 @@ const OutputPage: React.FC = () => {
         width={920}
         afterOpenChange={(o) => {
           if (o) {
-            void generateExcelPreview();
+            void generateExcelPreview('report');
           }
         }}
         destroyOnHidden
