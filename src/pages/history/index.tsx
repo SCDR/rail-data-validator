@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Button,
   Card,
@@ -16,28 +16,25 @@ import {
   Pagination,
 } from 'antd';
 import {
-  listDataCollectRecords,
   getDataCollectRecordById,
   deleteDataCollectRecord,
   saveAllDataCollect,
   type DataCollectRecordMeta,
   setupDataCollectDB,
   insertOrUpdateByUid,
-  countDataCollectRecords,
 } from '../dataCollect/dbHandler';
 import { useModel } from '@umijs/max';
 import dayjs from 'dayjs';
 import { ReloadOutlined } from '@ant-design/icons';
 import './history.less';
+import { useHistoryRecords } from './useHistoryRecords';
 import ComplianceNotice from '@/components/ComplianceNotice';
 
 const { Text, Title, Paragraph } = Typography;
 
-interface RecordSummary {
-  id: number;
-  uid?: string;
-  created_at: number;
-  metadata?: DataCollectRecordMeta;
+function reportHistoryError(error: unknown) {
+  console.error(error);
+  message.error('加载记录列表失败');
 }
 
 export default function History() {
@@ -45,35 +42,14 @@ export default function History() {
   const { initialState } = useModel('@@initialState');
   const currentUser =
     (initialState?.currentUser as API.CurrentUser | undefined) || undefined;
-  const [limit, setLimit] = useState<number>(20);
-  const [offset, setOffset] = useState<number>(0);
-  const [totalCount, setTotalCount] = useState<number>(0);
-  const [loading, setLoading] = useState<boolean>(false);
-  const [records, setRecords] = useState<RecordSummary[]>([]);
+  const { limit, offset, totalCount, loading, records, refreshRecords, onPageChange } =
+    useHistoryRecords(reportHistoryError);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
   const [detail, setDetail] = useState<any | null>(null);
   const [detailDrawerOpen, setDetailDrawerOpen] = useState<boolean>(false);
   const [updating, setUpdating] = useState<boolean>(false);
   const collector = useModel('collectorData');
-
-  const _totalLoaded = useMemo(() => records.length, [records]);
-
-  const loadRecords = async () => {
-    try {
-      setLoading(true);
-      await setupDataCollectDB();
-      const list = await listDataCollectRecords(limit, offset);
-      setRecords(list);
-      const total = await countDataCollectRecords();
-      setTotalCount(total);
-    } catch (err) {
-      console.error(err);
-      message.error('加载记录列表失败');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const loadDetail = async (id: number) => {
     try {
@@ -131,7 +107,7 @@ export default function History() {
         setSelectedId(null);
         setDetailDrawerOpen(false);
       }
-      await loadRecords();
+      refreshRecords(true);
     } catch (err) {
       console.error(err);
       message.error('删除记录失败');
@@ -171,7 +147,7 @@ export default function History() {
       };
       await saveAllDataCollect(payload, metaWithUser);
       message.success('已保存当前数据快照');
-      await loadRecords();
+      refreshRecords(true);
     } catch (err) {
       console.error(err);
       message.error('保存快照失败');
@@ -220,7 +196,7 @@ export default function History() {
           collector.setUid(detail.uid);
         } catch {}
         message.success('已用当前校验数据更新该UID记录');
-        await loadRecords();
+        refreshRecords(res.action === 'insert');
       } else {
         message.error(`更新失败：${res.error || '未知错误'}`);
       }
@@ -230,15 +206,6 @@ export default function History() {
     } finally {
       setUpdating(false);
     }
-  };
-
-  useEffect(() => {
-    loadRecords();
-  }, [limit, offset]);
-
-  const onPageChange = (page: number, pageSize: number) => {
-    setLimit(pageSize);
-    setOffset((page - 1) * pageSize);
   };
 
   return (
@@ -259,7 +226,8 @@ export default function History() {
               <Button
                 size="small"
                 shape="circle"
-                onClick={loadRecords}
+                aria-label="刷新记录"
+                onClick={() => refreshRecords(true)}
                 loading={loading}
                 icon={<ReloadOutlined />}
               ></Button>
