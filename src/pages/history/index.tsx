@@ -22,7 +22,7 @@ import {
   type DataCollectRecordMeta,
   setupDataCollectDB,
   insertOrUpdateByUid,
-} from '../dataCollect/dbHandler';
+} from '@/services/records/sqlite';
 import { useModel } from '@umijs/max';
 import dayjs from 'dayjs';
 import { ReloadOutlined } from '@ant-design/icons';

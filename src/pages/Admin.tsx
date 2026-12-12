@@ -33,7 +33,7 @@ import type { ColumnsType } from 'antd/es/table';
 import React from 'react';
 import { DbUtils } from '@/utils/DbUtils';
 import { initAuthSchema } from './user/login/loginDataHandler';
-import { setupDataCollectDB } from './dataCollect/dbHandler';
+import { setupDataCollectDB } from '@/services/records/sqlite';
 
 type ColumnInfo = {
   cid: number;

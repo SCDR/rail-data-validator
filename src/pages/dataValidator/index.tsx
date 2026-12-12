@@ -39,7 +39,7 @@ import {
     getDataCollectRecordByUid,
     validateUid,
     type DataCollectRecordMeta,
-} from '../dataCollect/dbHandler';
+} from '@/services/records/sqlite';
 
 // 显示占位符：空值时显示 '-'，否则原值
 const displayOrDash = (value: unknown) => {

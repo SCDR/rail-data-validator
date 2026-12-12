@@ -26,7 +26,7 @@ import {
   getDataCollectRecordById,
   getDataCollectRecordByUid,
   type DataCollectRecordMeta,
-} from '@/pages/dataCollect/dbHandler';
+} from '@/services/records/sqlite';
 
 import { DataOverviewPlain } from '@/pages/dataValidator/dataValidator';
 import { DataValidator } from '@/components/Validation/validator';
