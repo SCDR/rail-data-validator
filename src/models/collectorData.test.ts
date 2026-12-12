@@ -18,7 +18,7 @@ test('restores values, actual gauge fields, measured references, progress and UI
   source.setOffsetData({ offset: 14.5 });
   source.setOtherData({ note: '保留原始数据' });
   source.setMeasuredGaugeBaseline(datasetId, 'straight', gaugeColumn, 1436);
-  source.setStepStatus(['finish', 'process']);
+  source.setStepStatus(['finish', 'process', 'wait', 'wait', 'wait', 'wait']);
 
   const snapshot = source.getSnapshot();
   const restored = createCollector();
@@ -43,7 +43,7 @@ test('restores older records without references, actual gauge fields, step statu
   collector.setStraightGauge({ [gaugeColumn]: '1438' }, [gaugeColumn]);
   collector.setOffsetData({ offset: 20 });
   collector.setMeasuredGaugeBaseline(datasetId, 'straight', gaugeColumn, 1500);
-  collector.setStepStatus(['finish']);
+  collector.setStepStatus(Array(7).fill('finish'));
   collector.setUid('previous_record');
 
   collector.restoreSnapshot({
@@ -56,7 +56,7 @@ test('restores older records without references, actual gauge fields, step statu
     straightGauge: { [gaugeColumn]: '1435' },
     actualGaugeColumns: { straight: [], curved: [] },
     offset: {},
-    stepStatus: ['finish'],
+    stepStatus: ['process', 'wait', 'wait', 'wait', 'wait', 'wait'],
   });
   expect(collector.getSnapshot().offset).toStrictEqual({});
   expect(collector.getGaugeBaseline(datasetId, 'straight', gaugeColumn)).toBe(
@@ -105,4 +105,16 @@ test('does not reuse historical references after changing the dataset', () => {
 
   collector.setGaugeDatasetId(otherDataset.id);
   expect(collector.getSnapshot().references.offset).toBeUndefined();
+});
+
+test('keeps validation progress from the loaded record and resets invalid progress', () => {
+  const collector = createCollector();
+  const finished: Array<'finish'> = Array(7).fill('finish');
+  collector.restoreSnapshot({ stepStatus: finished });
+  expect(collector.getSnapshot().stepStatus).toEqual(finished);
+
+  collector.restoreSnapshot({ stepStatus: [] });
+  expect(collector.getSnapshot().stepStatus).toEqual(
+    createCollector().getSnapshot().stepStatus,
+  );
 });

@@ -23,6 +23,15 @@ type MeasuredGaugeBaselines = Partial<
   Record<TrackType, Record<string, number>>
 >;
 
+const defaultStepStatus: StepStatus = [
+  'process',
+  'wait',
+  'wait',
+  'wait',
+  'wait',
+  'wait',
+];
+
 function copyNonGaugeReferences(
   references: DataCollectReferences = {},
 ): DataCollectReferences {
@@ -167,14 +176,7 @@ export default () => {
   let uid: string | null = null;
 
   // Step status persistence
-  let stepStatus: StepStatus = [
-    'process',
-    'wait',
-    'wait',
-    'wait',
-    'wait',
-    'wait',
-  ];
+  let stepStatus: StepStatus = [...defaultStepStatus];
 
   // Setters
   function setStraightGauge(data: NumericData, actualColumns?: string[]) {
@@ -278,9 +280,15 @@ export default () => {
     setStraightGuardRailFlangeGroove({ ...snapshot.straightGuard });
     setCurvedGuardRailFlangeGroove({ ...snapshot.curvedGuard });
     setOtherData({ ...snapshot.other });
-    if (Array.isArray(snapshot.stepStatus)) {
-      setStepStatus([...snapshot.stepStatus]);
-    }
+    const status = snapshot.stepStatus;
+    // Collection saves six steps; validation saves a seventh for metadata.
+    const validStatus =
+      Array.isArray(status) &&
+      (status.length === 6 || status.length === 7) &&
+      status.every((step) =>
+        ['process', 'wait', 'finish', 'error'].includes(step),
+      );
+    setStepStatus(validStatus ? [...status] : [...defaultStepStatus]);
     // Set the UID after restoring measurements, since their setters clear it.
     setUid(recordUid ?? null);
   }
